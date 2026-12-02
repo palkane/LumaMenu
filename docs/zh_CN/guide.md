@@ -47,7 +47,7 @@ LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给�
 | `/lumamenu close` | `lumamenu.use` | 关闭自己的菜单 |
 | `/lumamenu mode [compatible\|enhanced]` | `lumamenu.use` | 自己的显示模式 |
 | `/lumamenu theme [主题]` | `lumamenu.use` | 自己的主题 |
-| `/lumamenu reload [文件]` | `lumamenu.admin` | 重新编译全部布局、主题和配置，或只重读一个布局文件 |
+| `/lumamenu reload [文件]` | `lumamenu.admin` | 重新编译全部布局、主题和配置，或只重读一个布局文件；在后台编译，完成接管时才关闭已打开的菜单 |
 | `/lumamenu export` | `lumamenu.admin` | 重写资源包 zip |
 | `/lumamenu status` | `lumamenu.admin` | 页面数、玩家缓存、会话 |
 | `/lumamenu debug [on\|off]` | `lumamenu.admin` | 给实际点击区着色 |

@@ -116,20 +116,37 @@ public final class MenuChecks {
                         && entry.hit().equals(state.hit(mapping, page.id(), mode, down)),
                         "memory profile equals the precomputed cache: " + page.id() + " " + mode + " down=" + down);
                 }
+        var every = new ArrayList<PlayerProfiles.Key>();
+        for (var page : pages.values())
+            for (RenderMode mode : RenderMode.values())
+                for (boolean down : new boolean[]{false, true}) every.add(PlayerProfiles.key(page, mode, down));
         UUID other = UUID.randomUUID();
-        profiles.warm(other, mapping);
+        profiles.warm(other, mapping, every);
         for (int wait = 0; wait < 500 && !profiles.warmed(other); wait++) Thread.sleep(10);
-        check(profiles.warmed(other) && warnings.isEmpty(), "background builder finishes every page and mode");
+        check(profiles.warmed(other) && warnings.isEmpty(), "background builder finishes every wanted page and mode");
         var first = profiles.get(other, mapping, pages.get("demo"), RenderMode.ENHANCED, false);
         check(first == profiles.get(other, mapping, pages.get("demo"), RenderMode.ENHANCED, false),
             "a built entry is reused, not rebuilt");
-        check(profiles.count() == 2, "one profile per player");
+        check(first == profiles.get(player, mapping, pages.get("demo"), RenderMode.ENHANCED, false)
+            && profiles.count() == 2 && profiles.mappings() == 1, "players with one mapping share its entries");
+        profiles.warm(player, mapping, every);
+        int all = profiles.entries();
+        var compatible = new ArrayList<PlayerProfiles.Key>();
+        for (var page : pages.values()) compatible.add(PlayerProfiles.key(page, RenderMode.COMPATIBLE, true));
+        profiles.warm(other, mapping, compatible);
+        check(profiles.entries() == all, "an entry stays while another player of the mapping may still want it");
+        profiles.warm(player, mapping, compatible);
+        check(profiles.entries() == Set.copyOf(compatible).size()
+            && first != profiles.get(other, mapping, pages.get("demo"), RenderMode.ENHANCED, false),
+            "entries no player of the mapping can be shown are dropped");
         profiles.forget(other);
-        check(profiles.count() == 1 && !profiles.warmed(other), "quitting releases the player's profile");
+        check(profiles.count() == 1 && !profiles.warmed(other) && profiles.mappings() == 1,
+            "quitting releases the player's profile, the mapping stays for the others");
         var moved = new Calibration.Mapping(240, 240, 220, 95);
         var after = profiles.get(player, moved, pages.get("demo"), RenderMode.COMPATIBLE, false);
         check(after.prepared().equals(state.prepared(mapping, "demo", RenderMode.COMPATIBLE)) == false
-            && profiles.count() == 1, "a new calibration replaces the old profile instead of reusing it");
+            && profiles.count() == 1 && profiles.mappings() == 1,
+            "a new calibration replaces the old profile instead of reusing it, the old mapping is released");
         var before = profiles.get(player, moved, pages.get("demo"), RenderMode.COMPATIBLE, false);
         profiles.pages(pages, 2);
         check(profiles.count() == 0 && before != profiles.get(player, moved, pages.get("demo"), RenderMode.COMPATIBLE, false),
@@ -1273,6 +1290,9 @@ public final class MenuChecks {
         for (int wait = 0; wait < 500 && !engine.warmed(client.id); wait++) Thread.sleep(10);
         check(engine.warmed(client.id) && engine.profileCount() == 1,
             "calibration builds the player's profile in memory in the background");
+        check(engine.profileEntries() == engine.pages().size() && engine.profileMappings() == 1,
+            "warming builds one entry per page in the player's own theme and render mode (" + engine.profileEntries()
+                + " entries, " + engine.pages().size() + " pages, " + engine.compiledPages().size() + " with theme copies)");
         check(host.errors.isEmpty(), "normal navigation/calibration reports no operation failures");
         check(host.begins == host.ends, "all session cleanup paths end their camera exactly once");
         var own = engine.open(owner.plugin, client.player, "demo", Map.of(), callbacks::add, closed::add);

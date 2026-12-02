@@ -172,11 +172,11 @@ final class MenuEngine implements LumaMenuApi {
         this.compiled = compiled;
         this.preferences = preferences;
         this.clients = clients;
-        this.profiles = new PlayerProfiles(compiled.pages(), compiled.rotationHitStep(), PROFILE_PAUSE_MILLIS,
+        this.profiles = new PlayerProfiles(compiled.pages(), compiled.rotationHitStep(), PROFILE_REST_MILLIS,
             message -> plugin.getLogger().warning(message));
     }
-    /** Pause between pages while building a player's profile in the background, so it never competes for CPU. */
-    static final long PROFILE_PAUSE_MILLIS = 1;
+    /** The background profile builder rests after this much work, as long as it worked (at most half a core). */
+    static final long PROFILE_REST_MILLIS = 2;
     /** Online players' displays and hit outlines; memory only, see {@link PlayerProfiles}. */
     private final PlayerProfiles profiles;
 
@@ -226,6 +226,7 @@ final class MenuEngine implements LumaMenuApi {
         if (!themes.names().contains(name)) throw new IllegalArgumentException(Messages.tr("menu-engine.042", name));
         String before = shownTheme(player);
         themeChoices.save(player.getUniqueId(), name);
+        warm(player);
         Session session = sessions.get(player.getUniqueId());
         if (session == null || session.attempt != null || session.suspended || before.equals(shownTheme(player))) return;
         try { present(session, true); }
@@ -259,11 +260,12 @@ final class MenuEngine implements LumaMenuApi {
         return "minecraft:" + id;
     }
     /** The compiled page drawn for this session: its page in the player's theme when the layout follows players. */
-    private String shown(Session session) {
-        String theme = themes.effective(themeChoices.get(session.player.getUniqueId()));
-        if (theme.equals(themes.fallback())) return session.page;
-        String variant = Themes.variant(session.page, theme);
-        return compiled.pages().containsKey(variant) ? variant : session.page;
+    private String shown(Session session) { return shown(session.player.getUniqueId(), session.page); }
+    private String shown(UUID player, String page) {
+        String theme = themes.effective(themeChoices.get(player));
+        if (theme.equals(themes.fallback())) return page;
+        String variant = Themes.variant(page, theme);
+        return compiled.pages().containsKey(variant) ? variant : page;
     }
 
     /** The mode menus are drawn in: always enhanced with the client mod, else the saved preference. */
@@ -286,10 +288,11 @@ final class MenuEngine implements LumaMenuApi {
         if (session != null && session.attempt == null) {
             var mapping = mapping(player.getUniqueId());
             String shown = shown(session);
-            boolean down = compiled.pages().get(shown).lookDown() && drawn == RenderMode.COMPATIBLE;
-            profiles.get(player.getUniqueId(), mapping, compiled.pages().get(shown), drawn, down);
+            Layouts.Page page = compiled.pages().get(shown);
+            profiles.get(player.getUniqueId(), mapping, page, drawn, page.lookDown());
         }
         preferences.save(player.getUniqueId(), mode);
+        warm(player);
         if (session == null || session.attempt != null || session.mode == drawn) return;
         session.mode = drawn;
         try { present(session, true); }
@@ -368,11 +371,28 @@ final class MenuEngine implements LumaMenuApi {
     void forget(UUID player) { debug.remove(player); profiles.forget(player); clients.forget(player); }
     /** Players whose profile is currently held in memory. */
     int profileCount() { host.requireMain(); return profiles.count(); }
-    /** Builds a calibrated player's profile in the background (join, reload, new calibration, client mod report). */
+    /** Distinct calibration mappings and entries the profiles hold (players with one mapping share its entries). */
+    int profileMappings() { host.requireMain(); return profiles.mappings(); }
+    int profileEntries() { host.requireMain(); return profiles.entries(); }
+    /**
+     * Builds what a calibrated player can be shown in the background: their render mode and the pages of their theme
+     * (join, reload, new calibration or preset, client mod report, mode or theme change). Without a mapping the
+     * player's profile is released.
+     */
     void warm(Player player) {
         host.requireMain();
-        Calibration.Mapping mapping = mapping(player.getUniqueId());
-        if (mapping != null) profiles.warm(player.getUniqueId(), mapping);
+        UUID id = player.getUniqueId();
+        Calibration.Mapping mapping = mapping(id);
+        if (mapping == null) { profiles.forget(id); return; }
+        RenderMode mode = mode(id);
+        List<PlayerProfiles.Key> wanted = new ArrayList<>();
+        for (Layouts.Page page : compiled.pages().values()) {
+            if (page.id().contains(Themes.VARIANT)) continue;
+            Layouts.Page shown = compiled.pages().get(shown(id, page.id()));
+            // As the page asks: a host that keeps the view level gets the plain entry built when it is shown.
+            wanted.add(PlayerProfiles.key(shown, mode, shown.lookDown()));
+        }
+        profiles.warm(id, mapping, wanted);
     }
     /**
      * A client mod report ({@link ClientMods#CLIENT}). A calibration in progress is no longer needed. An open menu
@@ -446,7 +466,9 @@ final class MenuEngine implements LumaMenuApi {
         Layouts.Page target = page(player, layoutPage(page));
         Calibration.Mapping mapping = mapping(player.getUniqueId());
         if (mapping == null) throw new IllegalStateException(Messages.tr("menu-engine.039"));
-        entry(player, mapping, target, mode(player), false);
+        // Built (or found) before anything changes on the client, so a page that cannot be drawn fails here.
+        Layouts.Page drawn = compiled.pages().get(shown(player.getUniqueId(), target.id()));
+        entry(player, mapping, drawn, mode(player), drawn.lookDown());
         Map<String, String> checked = checkedValues(values);
         if (submerged(player)) {
             // Not shown at all: the closed callback still arrives, a tick later as for any other close.
@@ -572,7 +594,7 @@ final class MenuEngine implements LumaMenuApi {
                 if (stored == null) { host.message(player, Messages.tr("menu-engine.031")); showPresets(player, after); return; }
                 try {
                     if (choice.action() == PresetAction.USE) {
-                        use(id, stored);
+                        use(player, stored);
                         host.message(player, Messages.tr("menu-engine.030", stored.name()));
                         if (after != null) demo(player, after);
                         return;
@@ -580,8 +602,8 @@ final class MenuEngine implements LumaMenuApi {
                     boolean wasActive = store.active(id) == stored.slot();
                     store.remove(id, stored.slot());
                     var rest = store.list(id);
-                    if (wasActive && rest.isEmpty()) calibration.remove(id);
-                    else if (wasActive) use(id, rest.getFirst());
+                    if (wasActive && rest.isEmpty()) { calibration.remove(id); warm(player); }
+                    else if (wasActive) use(player, rest.getFirst());
                     host.message(player, Messages.tr("menu-engine.029", stored.name(), (wasActive && !rest.isEmpty() ? Messages.tr("menu-engine.047", rest.getFirst().name()) : Messages.tr("luma-menu-plugin.063")), (rest.isEmpty() ? Messages.tr("menu-engine.046") : "")));
                 } catch (IOException error) { throw new IllegalStateException(Messages.tr("menu-engine.028"), error); }
                 showPresets(player, after);
@@ -589,10 +611,11 @@ final class MenuEngine implements LumaMenuApi {
         }
     }
     /** Makes the preset the calibration in use; its profile is built in the background. */
-    private void use(UUID id, CalibrationPresets.Preset preset) throws IOException {
+    private void use(Player player, CalibrationPresets.Preset preset) throws IOException {
+        UUID id = player.getUniqueId();
         calibration.presets().activate(id, preset.slot());
         calibration.save(id, preset.mapping(), preset.frame());
-        profiles.warm(id, preset.mapping());
+        warm(player);
     }
     /** Starts a calibration that is saved as a new preset (or over the one in use when all slots are taken). */
     void measure(Player player) { measure(player, null, 0); }
@@ -639,8 +662,12 @@ final class MenuEngine implements LumaMenuApi {
 
     /** Image item models the compiled pages reference, grid entry images included, for the resource-pack export. */
     Set<String> imageModels(ImageCatalog images) {
+        host.requireMain();
+        return imageModels(compiled.pages().values(), images);
+    }
+    static Set<String> imageModels(Collection<Layouts.Page> pages, ImageCatalog images) {
         Set<String> models = new TreeSet<>();
-        for (var page : compiled.pages().values()) {
+        for (var page : pages) {
             for (var visual : page.visuals())
                 if (visual.itemModel().startsWith(ImageCatalog.MODEL_PREFIX)) models.add(visual.itemModel());
             for (var entry : page.entries().values()) {
@@ -654,43 +681,55 @@ final class MenuEngine implements LumaMenuApi {
         return models;
     }
 
+    /** A reload compiled off the server thread; {@link #apply} takes it over. */
+    record Reload(Themes themes, MenuCache.State state, Timelines.Registry timelines) {}
+
     void reload(Path layouts) throws Exception {
         reload(layouts, compiled.rotationHitStep());
     }
     void reload(Path layouts, int step) throws Exception {
         host.requireMain();
-        Themes nextThemes = Themes.load(Themes.file(layouts));
-        MenuCache.State next = MenuCache.compile(Layouts.load(layouts), List.of(), step);
-        Layouts.checkSets(layouts, next.pages().values());
-        Timelines.Registry nextTimelines = Timelines.load(Timelines.directory(layouts), next.pages());
-        cache.save(next);
-        themes = nextThemes;
-        closeAll(Reason.RELOAD);
-        timelines = nextTimelines;
-        compiled = next;
-        profiles.pages(next.pages(), next.rotationHitStep());
-        hiddenHits.clear();
-        placements.clear();
+        apply(prepare(layouts, step));
     }
     /** Rereads one layout file only; every other page keeps its compiled definition. */
     void reloadFile(Path layouts, String file) throws Exception {
         host.requireMain();
+        apply(prepareFile(layouts, file, compiled.pages(), compiled.rotationHitStep()));
+    }
+    /**
+     * Reads and compiles every layout with the themes and timelines, and writes the compiled cache. Touches nothing
+     * the server thread uses, so it runs on any thread; nothing changes until {@link #apply}.
+     */
+    Reload prepare(Path layouts, int step) throws Exception {
+        Themes nextThemes = Themes.load(Themes.file(layouts));
+        MenuCache.State next = MenuCache.compile(Layouts.load(layouts), List.of(), step);
+        return finish(layouts, nextThemes, next);
+    }
+    /** {@link #prepare} for one layout file over {@code current}, the compiled pages when the reload began. */
+    Reload prepareFile(Path layouts, String file, Map<String, Layouts.Page> current, int step) throws Exception {
         Layouts.checkId(file);
         Path path = layouts.resolve(file + ".yml");
         Map<String, Layouts.Page> fresh = java.nio.file.Files.exists(path) ? Layouts.file(path) : Map.of();
         Themes nextThemes = Themes.load(Themes.file(layouts));
-        if (fresh.isEmpty() && compiled.pages().values().stream().noneMatch(p -> file.equals(p.file())))
+        if (fresh.isEmpty() && current.values().stream().noneMatch(p -> file.equals(p.file())))
             throw new IllegalArgumentException(Messages.tr("menu-engine.026", file));
-        var pages = Layouts.replaceFile(compiled.pages(), file, fresh);
-        MenuCache.State next = MenuCache.compile(pages, List.of(), compiled.rotationHitStep());
+        MenuCache.State next = MenuCache.compile(Layouts.replaceFile(current, file, fresh), List.of(), step);
+        return finish(layouts, nextThemes, next);
+    }
+    private Reload finish(Path layouts, Themes nextThemes, MenuCache.State next) throws Exception {
         Layouts.checkSets(layouts, next.pages().values());
         Timelines.Registry nextTimelines = Timelines.load(Timelines.directory(layouts), next.pages());
         cache.save(next);
-        themes = nextThemes;
+        return new Reload(nextThemes, next, nextTimelines);
+    }
+    /** Takes a prepared reload over: open menus close and every profile is dropped (warm the players again). */
+    void apply(Reload next) {
+        host.requireMain();
+        themes = next.themes();
         closeAll(Reason.RELOAD);
-        timelines = nextTimelines;
-        compiled = next;
-        profiles.pages(next.pages(), next.rotationHitStep());
+        timelines = next.timelines();
+        compiled = next.state();
+        profiles.pages(compiled.pages(), compiled.rotationHitStep());
         hiddenHits.clear();
         placements.clear();
     }
@@ -1193,7 +1232,7 @@ final class MenuEngine implements LumaMenuApi {
                         calibration.save(id, mapping, settled.frame());
                         // Nothing is compiled here: the profile is built in the background, and a page opened
                         // before that is built on the spot.
-                        profiles.warm(id, mapping);
+                        warm(session.player);
                     } catch (IOException error) { throw new IllegalStateException(Messages.tr("menu-engine.013"), error); }
                     String after = session.afterCalibration;
                     host.message(session.player, Messages.tr("menu-engine.012", name, CalibrationPresets.MAX));

@@ -40,6 +40,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 
 import static dev.lumamenu.LumaMenuApi.Reason;
@@ -153,41 +154,92 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         }
     }
 
+    /** The scanned images and the exported merge pack. */
+    private record Pack(ImageCatalog images, Path file) {}
+    /** Rescans {@code images/} and exports the pack with every image {@code pages} use; any thread. */
+    private Pack buildPack(Settings with, Collection<Layouts.Page> pages) throws java.io.IOException {
+        ImageCatalog images = ImageCatalog.scan(Layouts.images(layouts));
+        return new Pack(images, MenuResources.export(getDataFolder().toPath().resolve("resourcepack"), with.hideWarning(),
+            with.replaceCrosshair(), with.hideFocusOutline(), with.escapeFooter(), images,
+            MenuEngine.imageModels(pages, images)));
+    }
     /** Rescans {@code images/}, hands the catalog to the renderer and re-exports the pack with every used image. */
     private Path exportPack() throws java.io.IOException {
-        ImageCatalog images = ImageCatalog.scan(Layouts.images(layouts));
-        renderer.images(images);
-        return MenuResources.export(getDataFolder().toPath().resolve("resourcepack"), settings.hideWarning(),
-            settings.replaceCrosshair(), settings.hideFocusOutline(), settings.escapeFooter(), images,
-            engine.imageModels(images));
+        Pack pack = buildPack(settings, engine.compiledPages().values());
+        renderer.images(pack.images());
+        return pack.file();
     }
 
-    /** {@code /lumamenu reload [file]}: one layout file, or (null) every layout, the themes and config.yml. */
-    private String reload(String file) throws Exception {
+    /** A reload is being prepared: one at a time, so an older one never lands over a newer one. */
+    private boolean reloading;
+
+    /**
+     * {@code /lumamenu reload [file]}: one layout file, or (null) every layout, the themes and config.yml. Reading,
+     * compiling, writing the compiled cache and exporting the pack run off the server thread; the server thread only
+     * takes the result over (open menus close then), so a failed reload changes nothing. Completes on the server thread.
+     */
+    private CompletableFuture<String> reload(String file) {
+        if (reloading) return CompletableFuture.failedFuture(new IllegalStateException(Messages.tr("luma-menu-plugin.067")));
         long start = System.nanoTime();
-        if (file != null) {
-            engine.reloadFile(layouts, file);
-            Bukkit.getOnlinePlayers().forEach(engine::warm);
-            exportPack();
-            return Messages.tr("luma-menu-plugin.056", file, engine.pages().size(), (System.nanoTime() - start) / 1_000_000);
-        }
-        var candidate = new org.bukkit.configuration.file.YamlConfiguration();
-        candidate.load(getDataFolder().toPath().resolve("config.yml").toFile());
+        Path data = getDataFolder().toPath();
         String previous = Messages.language();
         Settings next;
-        try {
-            Messages.use(candidate.getString("language", firstLanguage()), getDataFolder().toPath());
-            next = readSettings(candidate);
-            engine.reload(layouts, next.rotationHitStep());
-        } catch (Exception error) {
-            Messages.use(previous, getDataFolder().toPath());
-            throw error;
-        }
-        markStamp();
-        Bukkit.getOnlinePlayers().forEach(engine::warm);
-        settings = next;
-        exportPack();
-        return Messages.tr("luma-menu-plugin.055", engine.pages().size(), engine.profileCount(), engine.rotationHitStep(), (System.nanoTime() - start) / 1_000_000);
+        if (file == null) {
+            try {
+                var candidate = new org.bukkit.configuration.file.YamlConfiguration();
+                candidate.load(data.resolve("config.yml").toFile());
+                Messages.use(candidate.getString("language", firstLanguage()), data);
+                next = readSettings(candidate);
+            } catch (Exception error) {
+                restoreLanguage(previous, data);
+                return CompletableFuture.failedFuture(error);
+            }
+        } else next = settings;
+        Map<String, Layouts.Page> current = engine.compiledPages();
+        int step = file == null ? next.rotationHitStep() : engine.rotationHitStep();
+        reloading = true;
+        CompletableFuture<String> result = new CompletableFuture<>();
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            MenuEngine.Reload prepared = null;
+            Pack pack = null;
+            Throwable failure = null;
+            try {
+                prepared = file == null ? engine.prepare(layouts, step) : engine.prepareFile(layouts, file, current, step);
+                pack = buildPack(next, prepared.state().pages().values());
+            } catch (Throwable error) { failure = error; }
+            MenuEngine.Reload ready = prepared;
+            Pack exported = pack;
+            Throwable failed = failure;
+            try {
+                Bukkit.getScheduler().runTask(this, () -> {
+                    reloading = false;
+                    if (failed != null) {
+                        if (file == null) restoreLanguage(previous, data);
+                        result.completeExceptionally(failed);
+                        return;
+                    }
+                    long taking = System.nanoTime();
+                    engine.apply(ready);
+                    if (file == null) {
+                        markStamp();
+                        settings = next;
+                    }
+                    renderer.images(exported.images());
+                    Bukkit.getOnlinePlayers().forEach(engine::warm);
+                    long now = System.nanoTime();
+                    result.complete(file != null
+                        ? Messages.tr("luma-menu-plugin.056", file, engine.pages().size(), (now - start) / 1_000_000, (now - taking) / 1_000_000)
+                        : Messages.tr("luma-menu-plugin.055", engine.pages().size(), engine.profileCount(), engine.rotationHitStep(), (now - start) / 1_000_000, (now - taking) / 1_000_000));
+                });
+            } catch (org.bukkit.plugin.IllegalPluginAccessException disabled) { /* the plugin was disabled meanwhile */ }
+        });
+        return result;
+    }
+
+    /** A failed full reload goes back to the language in use before it. */
+    private void restoreLanguage(String language, Path data) {
+        try { Messages.use(language, data); }
+        catch (Exception error) { getLogger().log(Level.WARNING, "lang/" + language + ".properties", error); }
     }
 
     /** A new install speaks the server's language when LumaMenu ships it, English otherwise. */
@@ -223,7 +275,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
     private EditorBridge editorBridge() {
         return new EditorBridge(this, getDataFolder().toPath(), new EditorBridge.Host() {
             public Map<String, Layouts.Page> pages() { return engine.compiledPages(); }
-            public String reload(String file) throws Exception { return LumaMenuPlugin.this.reload(file); }
+            public CompletableFuture<String> reload(String file) { return LumaMenuPlugin.this.reload(file); }
             public boolean cornerClose() { return settings.cornerClose(); }
             public boolean closeWithEscape() { return settings.closeWithEscape(); }
             public String server() { return engine.server(); }
@@ -263,10 +315,16 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                 switch (sub) {
                     case "reload" -> {
                         if (args.length > 2) throw new IllegalArgumentException(Messages.tr("luma-menu-plugin.053"));
-                        sender.sendMessage(Messages.tr("luma-menu-plugin.024", reload(args.length == 2 ? args[1].replaceFirst("\\.yml$", "") : null)));
+                        reload(args.length == 2 ? args[1].replaceFirst("\\.yml$", "") : null).whenComplete((text, error) -> {
+                            if (error == null) { sender.sendMessage(Messages.tr("luma-menu-plugin.024", text)); return; }
+                            sender.sendMessage(Messages.tr("luma-menu-plugin.024", error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()));
+                            if (!(error instanceof IllegalArgumentException || error instanceof IllegalStateException))
+                                getLogger().log(Level.WARNING, "LumaMenu reload failed", error);
+                        });
                     }
                     case "status" -> sender.sendMessage("LumaMenu " + getPluginMeta().getVersion()
                         + " pages=" + engine.pages().size() + " profiles=" + engine.profileCount()
+                        + " profile-mappings=" + engine.profileMappings() + " profile-entries=" + engine.profileEntries()
                         + " sessions=" + engine.activeCount() + " rotation-hit-step=" + engine.rotationHitStep()
                         + " compiled-cache=ready");
                     case "export" -> sender.sendMessage(Messages.tr("luma-menu-plugin.052", exportPack()));

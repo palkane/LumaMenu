@@ -47,7 +47,7 @@ The server cannot read a player's window size, GUI scale or FOV, so players with
 | `/lumamenu close` | `lumamenu.use` | Close your menu |
 | `/lumamenu mode [compatible\|enhanced]` | `lumamenu.use` | Your render mode |
 | `/lumamenu theme [theme]` | `lumamenu.use` | Your theme |
-| `/lumamenu reload [file]` | `lumamenu.admin` | Recompile all layouts, themes and config, or one layout file |
+| `/lumamenu reload [file]` | `lumamenu.admin` | Recompile all layouts, themes and config, or one layout file; compiled in the background, open menus close when the result takes over |
 | `/lumamenu export` | `lumamenu.admin` | Rewrite the resource pack zip |
 | `/lumamenu status` | `lumamenu.admin` | Pages, cached players, sessions |
 | `/lumamenu debug [on\|off]` | `lumamenu.admin` | Tint the real click areas |

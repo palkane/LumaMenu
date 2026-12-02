@@ -28,7 +28,8 @@ final class EditorBridge implements LumaMenuEditing {
     /** What only the running plugin can do; both run on the server thread. */
     interface Host {
         Map<String, Layouts.Page> pages();
-        String reload(String file) throws Exception;
+        /** Completes on the server thread once the reload is taken over (see LumaMenuPlugin.reload). */
+        CompletableFuture<String> reload(String file);
         boolean cornerClose();
         boolean closeWithEscape();
         String server();
@@ -476,10 +477,10 @@ final class EditorBridge implements LumaMenuEditing {
     @Override public CompletableFuture<String> apply(String file) {
         if (file != null) Layouts.checkId(file);
         CompletableFuture<String> result = new CompletableFuture<>();
-        Runnable task = () -> {
-            try { result.complete(host.reload(file)); }
-            catch (Exception error) { result.completeExceptionally(error); }
-        };
+        Runnable task = () -> host.reload(file).whenComplete((text, error) -> {
+            if (error == null) result.complete(text);
+            else result.completeExceptionally(error);
+        });
         if (Bukkit.isPrimaryThread()) task.run();
         else Bukkit.getScheduler().runTask(plugin, task);
         return result;

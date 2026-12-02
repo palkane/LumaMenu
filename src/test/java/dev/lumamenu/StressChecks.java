@@ -54,6 +54,7 @@ final class StressChecks {
         } else {
             copyTree(data.resolve("layouts"), layouts);
             if (Files.isDirectory(data.resolve("images"))) copyTree(data.resolve("images"), plugin.resolve("images"));
+            if (Files.isDirectory(data.resolve("sets"))) copyTree(data.resolve("sets"), plugin.resolve("sets"));
             if (Files.isRegularFile(data.resolve("themes.yml"))) Files.copy(data.resolve("themes.yml"), plugin.resolve("themes.yml"));
             Path craftEngine = data.toAbsolutePath().getParent().resolve("CraftEngine/resources");
             if (Files.isDirectory(craftEngine)) {
@@ -115,18 +116,21 @@ final class StressChecks {
     // ---------------------------------------------------------------- background profiles
 
     private static void profiles(MenuCache.State state) throws Exception {
-        section("2. background profile builder (one low-priority thread, 1 ms pause per page)");
+        section("2. background profile builder (one low-priority thread resting as long as it works; each player warms the"
+            + " default theme in compatible mode, one in ten has the client mod and shares its fixed mapping)");
         Map<String, Object> result = new LinkedHashMap<>();
         for (int count : new int[]{1, 10, Math.max(10, players / 2), players}) {
             System.gc();
             long heap = usedHeap();
-            var profiles = new PlayerProfiles(state.pages(), 2, MenuEngine.PROFILE_PAUSE_MILLIS, warning -> {});
+            var profiles = new PlayerProfiles(state.pages(), 2, MenuEngine.PROFILE_REST_MILLIS, warning -> {});
             List<UUID> ids = new ArrayList<>();
             long start = System.nanoTime();
             for (int i = 0; i < count; i++) {
                 UUID id = UUID.randomUUID();
                 ids.add(id);
-                profiles.warm(id, mapping(i));
+                boolean modded = i % 10 == 9;
+                profiles.warm(id, modded ? ClientMods.MAPPING : mapping(i),
+                    modded ? wanted(state, RenderMode.ENHANCED) : wanted(state, RenderMode.COMPATIBLE));
             }
             long firstDone = 0;
             while (!ids.stream().allMatch(profiles::warmed)) {
@@ -136,13 +140,19 @@ final class StressChecks {
             long all = System.nanoTime() - start;
             if (firstDone == 0) firstDone = all;
             long perPlayer = (usedHeap() - heap) / count;
-            line("%4d players: first ready %.2f s, all ready %.2f s (%.0f ms/player), heap ~%s/player",
-                count, firstDone / 1e9, all / 1e9, ms(all) / count, mb(perPlayer));
+            line("%4d players: first ready %.2f s, all ready %.2f s (%.0f ms/player), heap ~%s/player, %d mappings, %d entries",
+                count, firstDone / 1e9, all / 1e9, ms(all) / count, mb(perPlayer), profiles.mappings(), profiles.entries());
             result.put(String.valueOf(count), Map.of("firstSeconds", firstDone / 1e9, "allSeconds", all / 1e9,
                 "msPerPlayer", ms(all) / count, "bytesPerPlayer", perPlayer));
             profiles.close();
         }
         json.put("profiles", result);
+    }
+
+    /** What a player in the default theme sees in {@code mode}: base pages, looking down where they ask to. */
+    private static List<PlayerProfiles.Key> wanted(MenuCache.State state, RenderMode mode) {
+        return state.pages().values().stream().filter(page -> !page.id().contains(Themes.VARIANT))
+            .map(page -> PlayerProfiles.key(page, mode, true)).toList();
     }
 
     // ---------------------------------------------------------------- per page open cost
@@ -324,16 +334,20 @@ final class StressChecks {
         int open = f.engine.activeCount();
         int closedBefore = f.host.closedReload.get();
         long start = System.nanoTime();
-        f.engine.reload(layouts);
+        var prepared = f.engine.prepare(layouts, f.engine.rotationHitStep());
+        long prepare = System.nanoTime() - start;
+        start = System.nanoTime();
+        f.engine.apply(prepared);
         long reload = System.nanoTime() - start;
         int closed = f.host.closedReload.get() - closedBefore;
-        line("open sessions %d -> %d after reload; RELOAD close events %d; main-thread reload %.0f ms", open, f.engine.activeCount(), closed, ms(reload));
+        line("open sessions %d -> %d after reload; RELOAD close events %d; off-thread prepare %.0f ms, main-thread take-over %.0f ms",
+            open, f.engine.activeCount(), closed, ms(prepare), ms(reload));
         long rewarm = System.nanoTime();
         for (Client c : clients) f.engine.warm(c.player);
         while (!clients.stream().allMatch(c -> f.engine.warmed(c.id))) Thread.sleep(5);
         line("re-warming %d players after reload: %.1f s on the builder thread", players, (System.nanoTime() - rewarm) / 1e9);
         json.put("reload", Map.of("openBefore", open, "openAfter", f.engine.activeCount(), "closeEvents", closed,
-            "reloadMs", ms(reload), "rewarmSeconds", (System.nanoTime() - rewarm) / 1e9));
+            "prepareMs", ms(prepare), "reloadMs", ms(reload), "rewarmSeconds", (System.nanoTime() - rewarm) / 1e9));
         if (f.engine.activeCount() != 0 || closed != open) line("FINDING: reload left sessions open or missed close events");
     }
 
