@@ -29,8 +29,8 @@ pages:
         pop: {element: buy, zoom: {0: 1, 3: 1.2, 8: 1}, curve: ease-out, start: play}
 ```
 
-- 文件字段：`format`、`id`、`title`、`permission`、`theme`、`look-down`、`corner-close`、`close-with-escape`、`reach-up`、`on-open`、`on-close`、`area`、`image-render`、`cinematic`、`session`、`data`、`forms`、`collections`、`entries`、`messages`、`samples`、`characters`、`pages`。
-- 页面字段：`title`、`permission`、`elements`、`grids`、`motion`、`area`、`reach-up`、`look-down`、`corner-close`、`close-with-escape`、`on-open`、`on-close`、`image-render`、`cinematic`。页面没写的取文件级的值（`elements`、`grids`、`motion` 只在页面上写）。
+- 文件字段：`format`、`id`、`title`、`permission`、`theme`、`look-down`、`corner-close`、`close-with-escape`、`reach-up`、`on-open`、`on-close`、`area`、`cinematic`、`session`、`data`、`forms`、`collections`、`entries`、`messages`、`samples`、`characters`、`pages`。
+- 页面字段：`title`、`permission`、`elements`、`grids`、`motion`、`area`、`reach-up`、`look-down`、`corner-close`、`close-with-escape`、`on-open`、`on-close`、`cinematic`。页面没写的取文件级的值（`elements`、`grids`、`motion` 只在页面上写）。
 - 不写 `theme:` 时布局跟随玩家主题，每个主题各编译一份。
 - 用 YAML 锚点（`frame: &frame {...}` / `frame: *frame`）在页面之间复用元素。
 - 旧格式文件用 `tools/convert_format4.py` 和 `tools/convert_motion.py` 一次性转换（需要 `ruamel.yaml`）。
@@ -58,8 +58,8 @@ pages:
 | `bar` | `0..1`、`a/b` 或 `n%` | `size` | 进度条（可用变量）。 |
 | `rect` / `line` / `frame` | 颜色 | `size` / `thickness` | 纯色平面；`frame` 画四边。 |
 | `group` | 子元素 | | 子元素一起移动；`at` 可写 `'{变量}'`（自身与上下级不能有 `turn`/`stretch`）。 |
-| `item` / `block` | 物品 ID | `model` `profile` `tints` `bounds` `dim` | 物品展示，未旋转时为物品栏姿态。`minecraft:` 以外带命名空间的 ID 是 CraftEngine 物品。`profile` 用于 `minecraft:player_head`；`dim: true` 显示为变黑图标。 |
-| `image` | 图片 | `size` `tintable` | `images/` 下的 PNG、`minecraft:item/…` / `minecraft:block/…` 贴图、`craftengine:image/<id>`、`craftengine:item/<id>`、`craftengine:<包>/<路径>`，或 `'{变量}'`（仅 images 目录）。按原比例放进框内。 |
+| `item` / `block` | 物品 ID | `model` `profile` `tints` `bounds` `dim` | 物品展示，未旋转时为物品栏姿态。`minecraft:` 以外带命名空间的 ID 是 CraftEngine 物品；只有一张贴图的 CraftEngine 物品画成字形（`model: '{变量}'` 的值是这种物品时也一样）。`profile` 用于 `minecraft:player_head`；`dim: true` 显示为变黑图标。 |
+| `image` | 图片 | `size` `tintable` | `images/` 下的 PNG、`minecraft:item/…` / `minecraft:block/…` 贴图、`craftengine:image/<id>`、`craftengine:item/<id>`、`craftengine:<包>/<路径>`，或 `'{变量}'`（images 下的 PNG、CraftEngine 贴图或平面物品）。按原比例放进框内。除原版贴图外都用 TextDisplay 字形绘制，不受世界光照影响；PNG 超过 256 像素会自动切块，高度超过 512 的只能作固定来源。 |
 | `grid` | 间距 | `size` `color` | 调试用的坐标线，不是物品网格。 |
 
 通用字段：`at`、`layer`、`size: [w, h]`（任一边可写 `auto`）、`zoom`（等比，0.01..100）、`stretch: [x, y, z]`、`turn: [x, y, z]`（度）、`hidden: true`（不编译）、`show-if: '{变量}'`（必须得到 `true`/`false`，group 子元素继承）、`color`（`'#RRGGBB'`、`'@令牌'` 或 `'{变量}'`）、`click`、`double-click`、`hint`（字符串或列表，可用 `&` 颜色）、`permission`、`passive: true`（只显示不可点）。

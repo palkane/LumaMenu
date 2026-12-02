@@ -648,7 +648,7 @@ final class MenuEngine implements LumaMenuApi {
                 if (source.isEmpty() || CraftEngineImages.glyphSource(source) || CraftEngineImages.itemSource(source))
                     continue;
                 var image = images.find(source);
-                if (image != null) models.add(image.model());
+                if (image != null && !image.glyph()) models.add(image.model());
             }
         }
         return models;

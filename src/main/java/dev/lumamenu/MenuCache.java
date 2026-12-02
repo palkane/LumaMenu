@@ -15,7 +15,7 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 final class MenuCache {
-    private static final int FORMAT = 6;
+    private static final int FORMAT = 7;
     private static final Gson JSON = new Gson();
     private final Path file;
     /**

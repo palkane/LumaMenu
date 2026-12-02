@@ -20,9 +20,9 @@ final class Layouts {
     private static final Set<String> ROOT = Set.of("format", "id", "title", "permission",
         "look-down", "corner-close", "on-open", "on-close", "area", "pages", "data", "session",
         "collections", "entries", "messages", "samples", "characters", "forms", "close-with-escape",
-        "theme", "reach-up", "cinematic", "image-render");
+        "theme", "reach-up", "cinematic");
     private static final Set<String> PAGE = Set.of("title", "permission", "look-down", "corner-close", "on-open",
-        "on-close", "area", "elements", "grids", "close-with-escape", "reach-up", "cinematic", "image-render", "motion");
+        "on-close", "area", "elements", "grids", "close-with-escape", "reach-up", "cinematic", "motion");
     /** reach-up: click areas may extend this far above the canvas, onto rows only taller screens give the body. */
     static final int MAX_REACH = 90;
     static final Set<String> EVENT_ACTIONS = Set.of("say", "sound");
@@ -42,7 +42,7 @@ final class Layouts {
     }
     /** Kinds drawn from the file's theme ({@link Themes}); a {@code button} joins them with {@code look: theme}. */
     static final Set<String> THEMED = Set.of("panel", "card", "tab", "badge", "bar");
-    /** {@code plane}: TextDisplay background; {@code image}: flat item model; {@code glyph}: CraftEngine font image. */
+    /** {@code plane}: TextDisplay background; {@code image}: flat model of a vanilla texture; {@code glyph}: a font picture. */
     static final Set<String> KINDS = Set.of("text", "plane", "image", "glyph", "item", "block");
     /** Kinds drawn by ItemDisplay, whose faces darken with the world's directional light (see look-down). */
     static final Set<String> ITEM_DISPLAYS = Set.of("image", "item", "block");
@@ -142,7 +142,8 @@ final class Layouts {
             // Caches written before bars have none; a plane with one is drawn this fraction wide from its left edge.
             fillSource = fillSource == null ? "" : fillSource;
             if (!fillSource.isEmpty() && !kind.equals("plane")) throw new IllegalArgumentException(Messages.tr("layouts.105"));
-            if (dim && !kind.equals("item") && !kind.equals("block")) throw new IllegalArgumentException(Messages.tr("layouts.104"));
+            if (dim && !kind.equals("item") && !kind.equals("block") && !kind.equals("glyph"))
+                throw new IllegalArgumentException(Messages.tr("layouts.104"));
         }
         Visual(String id, String kind, double x, double y, double z,
                double width, double height, double size, int color, String content,
@@ -671,12 +672,26 @@ final class Layouts {
         return result;
     }
 
-    /** Entry icons are item displays only: CE items or flat images; CE font glyphs fail at reload. */
-    private static void entryImage(String source, ImageCatalog catalog) {
+    /**
+     * Checks an entry picture: a CE item (the item icon), a catalog PNG or CE texture (a glyph) or a vanilla texture
+     * (true: an item display). CE font images are fitted by their own font metrics, which a slot's variable glyph
+     * cannot follow, so they fail at reload.
+     */
+    private static boolean entryImage(String source, ImageCatalog catalog) {
         if (CraftEngineImages.glyphSource(source))
             throw new IllegalArgumentException(Messages.tr("layouts.078", source));
-        if (CraftEngineImages.itemSource(source)) catalog.craftEngine().item(source);
-        else catalog.resolve(source);
+        if (CraftEngineImages.itemSource(source)) { catalog.craftEngine().item(source); return false; }
+        return !catalog.resolve(source).glyph();
+    }
+
+    /** A fixed picture filling {@code width} x {@code height}: a glyph, or the flat model of a vanilla texture. */
+    private static Visual picture(String id, ImageCatalog.Image image, double x, double y, double z, double width,
+                                  double height, double size) {
+        if (!image.glyph()) return visual(id, "image", x, y, z, width, height, size, 0xFFFFFF, "", "", image.model(),
+            0, 0, 0, 1, 1, 1);
+        var glyph = ImageCatalog.glyph(image);
+        return new Visual(id, "glyph", x, y, z, width, height, size, image.color(), glyph.character(), "", image.reference(),
+            0, 0, 0, 1, 1, 1, List.of(), null, glyph);
     }
 
     /**
@@ -720,9 +735,10 @@ final class Layouts {
             boolean themed = background.equals("theme");
             var backgroundImage = themed ? null : catalog.resolve(background);
             int color = color(Themes.resolve(grid.getString("color", themed ? "@text" : "#343537"), theme));
+            boolean vanillaEntries = false;
             for (Entry entry : template.entries().values()) {
                 if (!entry.image().isEmpty()) {
-                    try { entryImage(entry.image(), catalog); }
+                    try { vanillaEntries |= entryImage(entry.image(), catalog); }
                     catch (IllegalArgumentException error) { throw new IllegalArgumentException(Messages.tr("layouts.075", error.getMessage()), error); }
                 }
             }
@@ -747,12 +763,16 @@ final class Layouts {
                     new Themed(prefix + "/empty", base[0], base[1], 0, w, h, 8, theme, empty).border("", w, h, "slot-empty");
                     used.forEach(v -> visuals.add(v.when(filled)));
                     empty.forEach(v -> visuals.add(v.when(vacant)));
-                } else visuals.add(visual(prefix + "/base", "image", base[0], base[1], 0, w, h, 8, 0xFFFFFF, "", "",
-                    backgroundImage.model(), 0, 0, 0, 1, 1, 1));
+                } else visuals.add(picture(prefix + "/base", backgroundImage, base[0], base[1], 0, w, h, 8));
                 visuals.add(visual(prefix + "/item", "item", icon[0], icon[1], .01, modelSize, modelSize, 8, 0xFFFFFF,
                     "", "minecraft:paper", key.apply("item"), 0, 0, 0, 1, 1, 1).inInventoryPose().when(key.apply("has-item")));
-                visuals.add(visual(prefix + "/image", "image", icon[0], icon[1], .01, iconSize, iconSize, 8, 0xFFFFFF,
-                    "", key.apply("image"), "", 0, 0, 0, 1, 1, 1).when(key.apply("has-image")));
+                // Entry pictures drawn as glyphs need no item display unless some entry names a vanilla texture.
+                visuals.add((vanillaEntries
+                    ? visual(prefix + "/image", "image", icon[0], icon[1], .01, iconSize, iconSize, 8, 0xFFFFFF,
+                        "", key.apply("image"), "", 0, 0, 0, 1, 1, 1)
+                    : new Visual(prefix + "/image", "glyph", icon[0], icon[1], .01, iconSize, iconSize, 8, 0xFFFFFF,
+                        ImageCatalog.UNIT.character(), key.apply("image"), "", 0, 0, 0, 1, 1, 1, List.of(), null,
+                        ImageCatalog.UNIT)).when(key.apply("has-image")));
                 double lineWidth = Math.max(1, right - labelLeft - 2);
                 box(labelLeft + lineWidth / 2, base[1], lineWidth, 10);
                 visuals.add(new Visual(prefix + "/label-icon", "text", labelLeft + lineWidth / 2, base[1], .02, lineWidth, 10,
@@ -789,10 +809,6 @@ final class Layouts {
             throw new IllegalArgumentException(Messages.tr("layouts.072", id));
         if (height != Math.rint(height) || (Calibration.HEIGHT - (int) height) % 18 != 0)
             throw new IllegalArgumentException(Messages.tr("layouts.071", id));
-        String render = (source.contains("image-render") ? source : root).getString("image-render", "model");
-        if (!Set.of("model", "glyph").contains(render))
-            throw new IllegalArgumentException(Messages.tr("layouts.070", id));
-        catalog = catalog.glyphs(render.equals("glyph"));
         ConfigurationSection elements = section(source, "elements", true);
         List<Visual> visuals = new ArrayList<>();
         List<Control> controls = new ArrayList<>();
@@ -990,6 +1006,14 @@ final class Layouts {
                 if (node.contains("color") || node.contains("bounds") || node.contains("tintable"))
                     throw new IllegalArgumentException(Messages.tr("layouts.055", id));
             }
+            // A non-vanilla item drawn flat in the inventory shows as its picture, by a TextDisplay.
+            ImageCatalog.Image itemSprite = null;
+            if (kind.equals("item") && !node.contains("profile") && !node.contains("tints")) {
+                String fixedModel = craftEngineItem != null
+                    ? catalog.craftEngine().item(CraftEngineImages.PREFIX + "item/" + craftEngineItem)
+                    : node.getString("model", "").indexOf('{') < 0 ? node.getString("model", "") : "";
+                itemSprite = catalog.sprite(fixedModel);
+            }
             Object[] at = at(id, node);
             String xVariable = at[0] instanceof String text ? text : "", yVariable = at[1] instanceof String text ? text : "";
             double x = px + (xVariable.isEmpty() ? (Double) at[0] : 0) * ps;
@@ -999,7 +1023,7 @@ final class Layouts {
             double[] turn = numbers(node, "turn", 3, new double[]{0, 0, 0}, -10000, 10000);
             double[] stretch = numbers(node, "stretch", 3, new double[]{1, 1, 1}, .01, 100);
             double rx = turn[0], ry = turn[1], rz = turn[2], ax = stretch[0], ay = stretch[1], az = stretch[2];
-            boolean model = Set.of("item", "block").contains(kind);
+            boolean model = Set.of("item", "block").contains(kind) && itemSprite == null;
             boolean stretchedModel = model && (ax != 1 || ay != 1 || az != 1);
             double pivotX = x + Math.floor((452 - cw) / 2);
             double pivotY = y + Math.floor((Calibration.HEIGHT - ch) / 2);
@@ -1008,7 +1032,7 @@ final class Layouts {
                 model && !stretchedModel ? 0 : ry, model && !stretchedModel ? 0 : rz, ax, ay, az);
             boolean spatial = inheritedTransform || !transform.identity();
             int visualStart = visuals.size(), controlStart = controls.size();
-            if (node.contains("bounds") && !model)
+            if (node.contains("bounds") && !Set.of("item", "block").contains(kind))
                 throw new IllegalArgumentException(Messages.tr("layouts.052", id));
             if (kind.equals("group")) {
                 if (node.contains("click") || node.contains("double-click") || node.contains("hint"))
@@ -1096,30 +1120,42 @@ final class Layouts {
                 throw new IllegalArgumentException(Messages.tr("layouts.046", id));
             String imageSource = "", imageModel = "", imageKind = "image";
             CraftEngineImages.Glyph glyph = null;
+            int pictureColor = 0xFFFFFF;
             if (kind.equals("image")) {
                 imageSource = required(node, "image");
-                if (ImageCatalog.dynamic(imageSource) && catalog.glyphs()) {
+                if (ImageCatalog.dynamic(imageSource)) {
+                    // A variable picture (catalog PNG or CraftEngine texture) is chosen when shown.
                     glyph = ImageCatalog.UNIT;
                     imageKind = "glyph";
-                } else if (!ImageCatalog.dynamic(imageSource)) {
+                } else {
                     double aspect;
                     try {
-                        if (catalog.glyphs() && !imageSource.startsWith(CraftEngineImages.PREFIX)) {
-                            glyph = ImageCatalog.glyph(catalog.resolve(imageSource));
-                            aspect = glyph.aspect();
-                            imageKind = "glyph";
-                        } else if (CraftEngineImages.glyphSource(imageSource)) {
+                        if (CraftEngineImages.glyphSource(imageSource)) {
                             glyph = catalog.craftEngine().glyph(imageSource);
                             aspect = glyph.aspect();
                             imageKind = "glyph";
                         } else if (CraftEngineImages.itemSource(imageSource)) {
                             imageModel = catalog.craftEngine().item(imageSource);
-                            aspect = 1;
-                            imageKind = "item";
+                            var sprite = catalog.sprite(imageModel);
+                            if (sprite != null) {
+                                glyph = ImageCatalog.glyph(sprite);
+                                pictureColor = sprite.color();
+                                imageModel = sprite.reference();
+                                aspect = glyph.aspect();
+                                imageKind = "glyph";
+                            } else {
+                                aspect = 1;
+                                imageKind = "item";
+                            }
                         } else {
                             var image = catalog.resolve(imageSource);
                             aspect = image.aspect();
-                            imageModel = image.model();
+                            if (image.glyph()) {
+                                glyph = ImageCatalog.glyph(image);
+                                pictureColor = image.color();
+                                imageModel = image.reference();
+                                imageKind = "glyph";
+                            } else imageModel = image.model();
                         }
                     } catch (IllegalArgumentException error) {
                         throw new IllegalArgumentException(Messages.tr("layouts.in-file", id, error.getMessage()), error);
@@ -1192,13 +1228,14 @@ final class Layouts {
                 // Untinted unless asked: the item model's tint default is white, which leaves the pixels as drawn.
                 case "image" -> {
                     boolean tintable = bool(node, "tintable", false);
-                    int tint = tintable ? color : 0xFFFFFF;
+                    int tint = tintable ? color : pictureColor;
                     java.util.function.UnaryOperator<Visual> imageTint = tintable ? tinted : v -> v;
                     if (glyph != null) {
                         box(x, y, width, height);
                         // A variable glyph image keeps its source expression; the picture is chosen when shown.
+                        // A fixed picture keeps its preview reference (catalog PNG or CE texture) in the item model.
                         visuals.add(imageTint.apply(new Visual(id, "glyph", x, y, z, width, height, size, tint,
-                            glyph.character(), imageSource, "", 0, 0, 0, 1, 1, 1, List.of(), null, glyph)));
+                            glyph.character(), imageSource, imageModel, 0, 0, 0, 1, 1, 1, List.of(), null, glyph)));
                     } else if (imageKind.equals("item"))
                         visuals.add(visual(id, "item", x, y, z, width, height, size, 0xFFFFFF, "", "minecraft:paper",
                             imageModel, 0, 0, 0, 1, 1, 1));
@@ -1301,9 +1338,8 @@ final class Layouts {
                             catch (IllegalArgumentException error) {
                                 throw new IllegalArgumentException(Messages.tr("layouts.033", id, theme.name(), error.getMessage()), error);
                             }
-                            visuals.add(visual(id + "/corner-" + names[i], "image", x + (i % 2 == 0 ? -1 : 1) * width / 2,
-                                y + (i < 2 ? -1 : 1) * height / 2, z + .0004, c, c, size, 0xFFFFFF, "", "",
-                                image.model(), 0, 0, 0, 1, 1, 1));
+                            visuals.add(picture(id + "/corner-" + names[i], image, x + (i % 2 == 0 ? -1 : 1) * width / 2,
+                                y + (i < 2 ? -1 : 1) * height / 2, z + .0004, c, c, size));
                         }
                     }
                 }
@@ -1349,6 +1385,17 @@ final class Layouts {
                 }
                 case "item", "block" -> {
                     if (source.isEmpty()) throw new IllegalArgumentException(Messages.tr("layouts.028", id));
+                    if (itemSprite != null) {
+                        var picture = ImageCatalog.glyph(itemSprite);
+                        double fitWidth = width, fitHeight = height;
+                        if (fitWidth / fitHeight > picture.aspect()) fitWidth = fitHeight * picture.aspect();
+                        else fitHeight = fitWidth / picture.aspect();
+                        box(x, y, fitWidth, fitHeight);
+                        Visual flat = new Visual(id, "glyph", x, y, z, fitWidth, fitHeight, size, itemSprite.color(),
+                            picture.character(), "", itemSprite.reference(), 0, 0, 0, 1, 1, 1, List.of(), null, picture);
+                        visuals.add(bool(node, "dim", false) ? flat.dimmed() : flat);
+                        break;
+                    }
                     DisplayRenderer.validateSource(kind, source, dynamicModel ? "" : itemModel);
                     Visual item = visual(id, kind, x, y, z, width, height, size, color,
                         profile, source, itemModel, stretchedModel ? 0 : rx, stretchedModel ? 0 : ry,
@@ -1475,8 +1522,16 @@ final class Layouts {
         else model = catalog.craftEngine().item(CraftEngineImages.PREFIX + "item/" + source);
         DisplayRenderer.validateSource("item", item, model);
         double left = x - width / 2 + 6;
-        visuals.add(visual(id + "/icon", "item", left + iconSize / 2, y, z + .001, iconSize, iconSize, size, 0xFFFFFF,
-            "", item, model, 0, 0, 0, 1, 1, 1).inInventoryPose());
+        var sprite = model.isEmpty() ? null : catalog.sprite(model);
+        if (sprite != null) {
+            var glyph = ImageCatalog.glyph(sprite);
+            double w = iconSize, h = iconSize;
+            if (glyph.aspect() > 1) h = w / glyph.aspect();
+            else w = h * glyph.aspect();
+            visuals.add(new Visual(id + "/icon", "glyph", left + iconSize / 2, y, z + .001, w, h, size, sprite.color(),
+                glyph.character(), "", sprite.reference(), 0, 0, 0, 1, 1, 1, List.of(), null, glyph));
+        } else visuals.add(visual(id + "/icon", "item", left + iconSize / 2, y, z + .001, iconSize, iconSize, size,
+            0xFFFFFF, "", item, model, 0, 0, 0, 1, 1, 1).inInventoryPose());
         return left + iconSize + 5;
     }
 

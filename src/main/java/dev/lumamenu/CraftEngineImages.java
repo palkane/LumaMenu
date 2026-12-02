@@ -13,8 +13,9 @@ import java.util.regex.Pattern;
 
 /**
  * CraftEngine sources for {@code image:} elements, read from CE's {@code resources} folder:
- * {@code craftengine:image/<id>} font images become TextDisplay glyphs, {@code craftengine:item/<id>}
- * items become ItemDisplay items, and {@code craftengine:<pack>/<path under textures>} PNGs become image models.
+ * {@code craftengine:image/<id>} font images, {@code craftengine:item/<id>} items (glyphs when they are drawn flat,
+ * see {@link CraftEngineItems}, ItemDisplay items otherwise) and {@code craftengine:<pack>/<path under textures>} PNGs,
+ * all of which but the 3D items are drawn by TextDisplays.
  */
 final class CraftEngineImages {
     static final String PREFIX = "craftengine:";
@@ -32,12 +33,10 @@ final class CraftEngineImages {
         }
         double aspect() { return (right - left) / (top - bottom); }
     }
-    /** A CE PNG referenced in place: texture resource location (no {@code .png}) and pixel size. */
-    record Texture(String texture, int width, int height) {}
-
     private static final Pattern ESCAPE = Pattern.compile("\\\\u([0-9a-fA-F]{4})");
     private final Path resources;
-    private Map<String, ConfigurationSection> images, items;
+    private Map<String, ConfigurationSection> images;
+    private CraftEngineItems items;
 
     CraftEngineImages(Path resources) { this.resources = resources; }
 
@@ -95,7 +94,7 @@ final class CraftEngineImages {
                 throw new IllegalArgumentException(Messages.tr("craft-engine-images.016", id));
             cellWidth = image.getWidth() / columns;
             cellHeight = image.getHeight() / grid.size();
-            actual = actualWidth(image, column * cellWidth, row * cellHeight, cellWidth, cellHeight);
+            actual = ImageCatalog.actualWidth(image, column * cellWidth, row * cellHeight, cellWidth, cellHeight);
         } else if (!file.startsWith("minecraft:")) throw new IllegalArgumentException(Messages.tr("craft-engine-images.015", file));
         float scale = (float) height / cellHeight;
         int advance = (int) (0.5 + (double) ((float) actual * scale)) + 1;
@@ -103,24 +102,28 @@ final class CraftEngineImages {
         return new Glyph(font, Character.toString(code), left, top - height, left + cellWidth * scale, top);
     }
 
-    /** CE item ID used as the client item model, which CE generates under the same ID. */
-    String item(String source) {
-        String id = source.substring((PREFIX + "item/").length());
-        definitions();
-        if (!items.containsKey(id)) throw new IllegalArgumentException(Messages.tr("craft-engine-images.014", id));
-        return id;
+    /** Every CE item, with the flat ones' pictures; read once per catalog. */
+    synchronized CraftEngineItems items() {
+        if (items == null) items = CraftEngineItems.load(resources);
+        return items;
     }
 
-    /** {@code craftengine:<pack>/<path>}: a PNG under that CE pack's {@code textures/}, item or block atlas only. */
-    Texture texture(String source) {
+    /** The client item model of the CE item {@code craftengine:item/<id>}. */
+    String item(String source) {
+        String id = source.substring((PREFIX + "item/").length());
+        String model = items().model(id);
+        if (model == null) throw new IllegalArgumentException(Messages.tr("craft-engine-images.014", id));
+        return model;
+    }
+
+    /** {@code craftengine:<pack>/<path>}: a PNG under that CE pack's {@code textures/}, as {@code namespace:path}. */
+    String texture(String source) {
         String value = source.substring(PREFIX.length());
         int slash = value.indexOf('/');
         if (slash <= 0 || value.contains("..") || value.contains("\\") || value.contains(":"))
             throw new IllegalArgumentException(Messages.tr("craft-engine-images.013", source));
         String pack = value.substring(0, slash), relative = value.substring(slash + 1);
         if (relative.endsWith(".png")) relative = relative.substring(0, relative.length() - 4);
-        if (!relative.startsWith("item/") && !relative.startsWith("block/"))
-            throw new IllegalArgumentException(Messages.tr("craft-engine-images.012", source));
         Path assets = resources.resolve(pack).resolve("resourcepack/assets");
         List<String> matches = new ArrayList<>();
         if (Files.isDirectory(assets)) try (var namespaces = Files.list(assets)) {
@@ -130,9 +133,7 @@ final class CraftEngineImages {
         } catch (IOException error) { throw new IllegalArgumentException(Messages.tr("craft-engine-images.007", source), error); }
         if (matches.size() != 1) throw new IllegalArgumentException(matches.isEmpty() ? Messages.tr("craft-engine-images.011", source)
             : Messages.tr("craft-engine-images.010", source));
-        String texture = matches.getFirst() + ":" + relative;
-        BufferedImage image = read(texture);
-        return new Texture(texture, image.getWidth(), image.getHeight());
+        return matches.getFirst() + ":" + relative;
     }
 
     /** {@code namespace:path} under some CE pack's {@code textures/}; null when no pack has it. */
@@ -193,14 +194,6 @@ final class CraftEngineImages {
         return image.getSubimage(column * width, row * height, width, height);
     }
 
-    /** 26.3 {@code BitmapProvider.getActualGlyphWidth}: trailing fully transparent columns do not advance. */
-    private static int actualWidth(BufferedImage image, int x0, int y0, int width, int height) {
-        for (int x = width - 1; x >= 0; x--)
-            for (int y = 0; y < height; y++)
-                if ((image.getRGB(x0 + x, y0 + y) >>> 24) != 0) return x + 1;
-        return 1;
-    }
-
     private static String unescape(String text) {
         Matcher match = ESCAPE.matcher(text);
         return match.replaceAll(m -> Matcher.quoteReplacement(Character.toString(Integer.parseInt(m.group(1), 16))));
@@ -208,7 +201,7 @@ final class CraftEngineImages {
 
     private synchronized Map<String, ConfigurationSection> definitions() {
         if (images != null) return images;
-        Map<String, ConfigurationSection> imageDefinitions = new HashMap<>(), itemDefinitions = new HashMap<>();
+        Map<String, ConfigurationSection> imageDefinitions = new HashMap<>();
         if (Files.isDirectory(resources)) try (var files = Files.walk(resources)) {
             for (Path file : files.filter(p -> p.toString().endsWith(".yml")
                     && p.toString().replace('\\', '/').contains("/configuration/")).sorted().toList()) {
@@ -216,10 +209,8 @@ final class CraftEngineImages {
                 try { yaml.load(file.toFile()); }
                 catch (Exception error) { throw new IllegalArgumentException(Messages.tr("craft-engine-images.002", file), error); }
                 collect(yaml.getConfigurationSection("images"), imageDefinitions);
-                collect(yaml.getConfigurationSection("items"), itemDefinitions);
             }
         } catch (IOException error) { throw new IllegalArgumentException(Messages.tr("craft-engine-images.001", resources), error); }
-        items = itemDefinitions;
         return images = imageDefinitions;
     }
 

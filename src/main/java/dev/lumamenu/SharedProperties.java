@@ -63,9 +63,15 @@ final class SharedProperties {
     }
 
     /** Writes several entries in one atomic replacement; a null value removes the key. */
-    void putAll(Map<String, String> changes) throws IOException {
+    void putAll(Map<String, String> changes) throws IOException { update(latest -> changes); }
+
+    /**
+     * Writes the entries {@code changes} computes from the latest contents, which no other server can change before
+     * they are written; nothing is written when it returns none.
+     */
+    void update(java.util.function.Function<Properties, Map<String, String>> changes) throws IOException {
         if (file == null) {
-            current = merged(changes);
+            current = merged(changes.apply(current));
             return;
         }
         Path target = file.toAbsolutePath().normalize();
@@ -76,7 +82,9 @@ final class SharedProperties {
                      StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  var lock = channel.lock()) {
                 refresh();
-                Properties next = merged(changes);
+                Map<String, String> change = changes.apply(current);
+                if (change.isEmpty()) return;
+                Properties next = merged(change);
                 Path temp = Files.createTempFile(folder, tempPrefix, ".tmp");
                 try {
                     try (var output = Files.newOutputStream(temp)) { next.store(output, comment); }

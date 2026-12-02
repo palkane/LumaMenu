@@ -10,39 +10,50 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /**
- * PNG images for {@code type: image}. Each image becomes a flat item model: the texture is padded with transparent
- * pixels to multiples of 16 (so no sprite lowers the item atlas mip level) and the face UV covers only the original
- * pixels. Vanilla {@code minecraft:item/...} and {@code minecraft:block/...} textures and CraftEngine PNGs
- * ({@code craftengine:<pack>/<path>}) are referenced, not copied. CraftEngine font images and items are resolved by
- * {@link CraftEngineImages} and drawn as glyphs or items instead.
+ * Pictures for {@code image:} elements and flat CraftEngine items. Everything that is not a vanilla texture is drawn
+ * by a TextDisplay as characters of the bitmap font {@link #FONT}: the PNGs under {@code images/} (copied into the
+ * pack, split into tiles of at most {@link #GLYPH_LIMIT} pixels), and CraftEngine textures and flat items (their
+ * texture referenced in place). Vanilla {@code minecraft:item/...} and {@code minecraft:block/...} textures stay flat
+ * item models drawn by ItemDisplays. CraftEngine font images are resolved by {@link CraftEngineImages}.
  */
 final class ImageCatalog {
-    /** {@code code}/{@code actual}: the image's character in {@link #FONT} and its advancing width; 0 when it has none. */
-    record Image(String source, String model, int width, int height, int paddedWidth, int paddedHeight,
-                 Path file, String texture, int code, int actual) {
-        Image(String source, String model, int width, int height, int paddedWidth, int paddedHeight,
-              Path file, String texture) {
-            this(source, model, width, height, paddedWidth, paddedHeight, file, texture, 0, 0);
-        }
+    /**
+     * A picture source. Catalog images and CraftEngine textures have {@code characters} in {@link #FONT}; vanilla
+     * textures have none and are drawn as the flat item model {@code model}.
+     */
+    record Image(String source, String model, int width, int height, Path file, String texture, String characters,
+                 int color) {
         double aspect() { return (double) width / height; }
+        boolean glyph() { return !characters.isEmpty(); }
+        /**
+         * Text-pixel top of the drawn picture: {@code height}, centring it, unless it has three or more tile rows.
+         * A bitmap's ascent may not exceed its height, so the top row sits at most {@code 2 * cellHeight + 2} high.
+         */
+        int top() { return Math.min(height, 2 * tiles(width, height)[3] + 2); }
+        /** Whether the picture spans exactly {@code [-height, height]}, as a variable picture must. */
+        boolean centred() { return top() == height; }
+        /** Where the web editor fetches the picture: {@code images/<source>}, or {@code ce/<namespace>/<path>}. */
+        String reference() { return texture.isEmpty() ? "images/" + source : "ce/" + texture.replace(':', '/'); }
     }
     /**
-     * With {@code image-render: glyph}, catalog images are drawn as characters of this bitmap font by TextDisplays,
-     * which the world's directional light never shades, so such pages need not look down. Each image is drawn twice
-     * its pixel size with ascent {@code height - 2} and followed by a space completing the line to {@code 2 * width + 2};
-     * every glyph then spans {@code [-width, width] x [-height, height]} text pixels around the display origin, the
-     * same centre a flat image model has, so a variable image only changes its characters and scale.
+     * Every picture is drawn twice its pixel size; its characters end with a space completing the line to
+     * {@code 2 * width + 2}, so a picture spans {@code [-width, width] x [-height, height]} text pixels around the
+     * display origin and a variable picture only changes its characters and scale. Pictures over 512 pixels tall are
+     * the exception ({@link Image#top}): drawn higher, they can only be fixed sources. A tile drawn by a TextDisplay is
+     * never shaded by the world's directional light, so pages of such pictures need not look down.
      */
     static final net.kyori.adventure.key.Key FONT = ResourceNamespace.key("images");
     /** The 26.3 font atlas is 256x256: larger glyphs do not fit. */
     static final int GLYPH_LIMIT = 256;
-    private static final int FIRST_GLYPH = 0xF4000, FIRST_SPACE = 0xF5000;
-    /** The text-pixel rectangle every variable glyph image is compiled with before its picture is known. */
+    private static final int FIRST_GLYPH = 0xF4000, SPACES = 0xF6000, SPACE_RANGE = 0x1000;
+    /** CraftEngine pictures, keyed by texture in {@link #CODES}, append-only so a pack that players hold stays valid. */
+    private static final int FIRST_SPRITE = 0x100000, LAST_SPRITE = 0x10FFFD;
+    static final String CODES = "item-glyphs.properties";
+    /** The text-pixel rectangle every variable picture is compiled with before its picture is known. */
     static final CraftEngineImages.Glyph UNIT = new CraftEngineImages.Glyph(FONT.asString(), "", -.5, -.5, .5, .5);
     static final ImageCatalog EMPTY = new ImageCatalog(Map.of());
     static final String MODEL_PREFIX = ResourceNamespace.id("image/");
     private static final String VANILLA = MODEL_PREFIX + "vanilla/";
-    private static final String CRAFT_ENGINE = MODEL_PREFIX + "ce/";
     private static final Pattern VANILLA_SOURCE = Pattern.compile("minecraft:(item|block)/[a-z0-9_./-]+");
     private static final Pattern SAFE = Pattern.compile("[a-z0-9_./-]+");
     /** Vanilla item and block textures are 16x16; the rare larger ones still keep their square aspect. */
@@ -52,62 +63,135 @@ final class ImageCatalog {
     private final Themes themes;
     /** The theme of the layout file being compiled; the default one outside {@link #themed}. */
     private final Themes.Theme theme;
-    /** The page being compiled draws its catalog images as {@link #FONT} glyphs ({@code image-render: glyph}). */
-    private final boolean glyphs;
+    /** Character of each CraftEngine texture this catalog draws; null without CraftEngine resources. */
+    private final Codes codes;
 
-    private ImageCatalog(Map<String, Image> images) { this(images, null, Themes.builtIn()); }
-    private ImageCatalog(Map<String, Image> images, CraftEngineImages craftEngine, Themes themes) {
-        this(images, craftEngine, themes, themes.get(null), false);
+    private ImageCatalog(Map<String, Image> images) { this(images, null, Themes.builtIn(), null); }
+    private ImageCatalog(Map<String, Image> images, CraftEngineImages craftEngine, Themes themes, Codes codes) {
+        this(images, craftEngine, themes, themes.get(null), codes);
     }
     private ImageCatalog(Map<String, Image> images, CraftEngineImages craftEngine, Themes themes, Themes.Theme theme,
-                         boolean glyphs) {
+                         Codes codes) {
         this.images = Map.copyOf(images);
         this.craftEngine = craftEngine;
         this.themes = themes;
         this.theme = theme;
-        this.glyphs = glyphs;
+        this.codes = codes;
+    }
+
+    /**
+     * Characters of CraftEngine textures, kept in {@link #CODES}: listed ones stay; a new texture takes the lowest free
+     * character, written under the shared lock so every server sharing the folder agrees. Append-only, so a pack
+     * players already hold keeps drawing every picture it had.
+     */
+    static final class Codes {
+        private final SharedProperties store;
+        private final Map<String, Integer> codes = new java.util.concurrent.ConcurrentHashMap<>();
+
+        Codes(Path file) throws IOException {
+            store = new SharedProperties(file, "LumaMenu: font characters of CraftEngine textures (do not edit)", "glyphs");
+            store.refresh();
+            read();
+        }
+        private void read() {
+            for (String key : store.properties().stringPropertyNames())
+                try { codes.put(key, Integer.parseInt(store.properties().getProperty(key), 16)); }
+                catch (NumberFormatException ignored) {}
+        }
+        Integer get(String texture) { return codes.get(texture); }
+        Map<String, Integer> all() { return Map.copyOf(codes); }
+
+        /** Gives every texture in {@code textures} a character (name order), keeping existing ones. */
+        synchronized void assign(Collection<String> textures) throws IOException {
+            if (codes.keySet().containsAll(textures)) return;
+            Set<String> wanted = new TreeSet<>(textures);
+            store.update(current -> {
+                Set<Integer> taken = new HashSet<>();
+                for (String key : current.stringPropertyNames())
+                    try { taken.add(Integer.parseInt(current.getProperty(key), 16)); } catch (NumberFormatException ignored) {}
+                Map<String, String> added = new LinkedHashMap<>();
+                int next = FIRST_SPRITE;
+                for (String texture : wanted) {
+                    if (current.getProperty(texture) != null) continue;
+                    while (taken.contains(next)) next++;
+                    if (next > LAST_SPRITE) throw new IllegalStateException(Messages.tr("image-catalog.004", taken.size()));
+                    taken.add(next);
+                    added.put(texture, Integer.toHexString(next));
+                }
+                return added;
+            });
+            read();
+        }
     }
 
     /** The same images with {@code name}'s theme (null: the default) for themed nodes and {@code '@color'}s. */
-    ImageCatalog themed(String name) { return new ImageCatalog(images, craftEngine, themes, themes.get(name), glyphs); }
-    /** The same catalog for a page whose images are drawn as glyphs ({@code true}) or flat item models. */
-    ImageCatalog glyphs(boolean value) {
-        return value == glyphs ? this : new ImageCatalog(images, craftEngine, themes, theme, value);
-    }
-    boolean glyphs() { return glyphs; }
+    ImageCatalog themed(String name) { return new ImageCatalog(images, craftEngine, themes, themes.get(name), codes); }
 
     /** {@code image}'s glyph: its characters in {@link #FONT} and the rectangle a TextDisplay draws them in. */
     static CraftEngineImages.Glyph glyph(Image image) {
-        if (image.code() == 0) throw new IllegalArgumentException(Messages.tr("image-catalog.008", GLYPH_LIMIT, GLYPH_LIMIT, image.source()));
-        return new CraftEngineImages.Glyph(FONT.asString(), characters(image),
-            -image.width(), -image.height(), image.width(), image.height());
+        if (!image.glyph()) throw new IllegalArgumentException(Messages.tr("image-catalog.003", image.source()));
+        int top = image.top();
+        return new CraftEngineImages.Glyph(FONT.asString(), image.characters(),
+            -image.width(), top - 2 * image.height(), image.width(), top);
     }
-    static String characters(Image image) {
-        return Character.toString(image.code()) + Character.toString(FIRST_SPACE + completion(image));
-    }
-    /** The bitmap advances {@code 2 * actual + 1}; this space makes the line {@code 2 * width + 2}. */
-    private static int completion(Image image) { return 2 * (image.width() - image.actual()) + 1; }
     Themes.Theme theme() { return theme; }
     Themes themes() { return themes; }
     /** The same images and CraftEngine sources with other themes (the web editor previews unsaved themes.yml). */
-    ImageCatalog withThemes(Themes next) { return new ImageCatalog(images, craftEngine, next); }
+    ImageCatalog withThemes(Themes next) { return new ImageCatalog(images, craftEngine, next, codes); }
+
+    /** Character for a space advancing {@code advance} text pixels (scaled 1), in the same font. */
+    private static int space(int advance) {
+        if (advance <= -SPACE_RANGE || advance >= SPACE_RANGE) throw new IllegalArgumentException(Messages.tr("image-catalog.009", advance));
+        return SPACES + SPACE_RANGE + advance;
+    }
+
+    /**
+     * Characters drawing tiles of {@code cellWidth} x {@code cellHeight} (row by row, {@code codes[row][column]} with
+     * advancing widths {@code actual}) as one picture of {@code width} x {@code height} pixels: after every tile a
+     * space moves the pen to the next tile's left edge, back to the start for a new row, and finally to
+     * {@code 2 * width + 2}. Each row sits lower by its own font ascent, so one line holds the whole picture.
+     */
+    static String characters(int[][] codes, int[][] actual, int cellWidth, int width) {
+        StringBuilder text = new StringBuilder();
+        int pen = 0, rows = codes.length;
+        for (int r = 0; r < rows; r++) {
+            int columns = codes[r].length;
+            for (int c = 0; c < columns; c++) {
+                text.appendCodePoint(codes[r][c]);
+                pen += 2 * actual[r][c] + 1;
+                int target = c + 1 < columns ? 2 * cellWidth * (c + 1) : r + 1 < rows ? 0 : 2 * width + 2;
+                if (target != pen) text.appendCodePoint(space(target - pen));
+                pen = target;
+            }
+        }
+        return text.toString();
+    }
+
+    /** Tile grid of a {@code width} x {@code height} picture: columns, rows, cell width, cell height. */
+    static int[] tiles(int width, int height) {
+        int columns = (width + GLYPH_LIMIT - 1) / GLYPH_LIMIT, rows = (height + GLYPH_LIMIT - 1) / GLYPH_LIMIT;
+        return new int[]{columns, rows, (width + columns - 1) / columns, (height + rows - 1) / rows};
+    }
 
     /**
      * Every PNG under {@code directory}, keyed by its slash-separated relative path; a missing directory has none.
      * CraftEngine sources come from {@code plugins/CraftEngine/resources}, beside this plugin's folder; themes from
-     * {@code themes.yml} beside {@code images/}.
+     * {@code themes.yml} and CraftEngine picture characters from {@link #CODES} beside {@code images/}.
      */
     static ImageCatalog scan(Path directory) throws IOException {
-        Path plugins = directory.toAbsolutePath().getParent() == null ? null
-            : directory.toAbsolutePath().getParent().getParent();
+        Path folder = directory.toAbsolutePath().getParent();
+        Path plugins = folder == null ? null : folder.getParent();
         var craftEngine = plugins == null ? null : new CraftEngineImages(plugins.resolve("CraftEngine/resources"));
         Themes themes = Themes.load(directory.toAbsolutePath().resolveSibling("themes.yml"));
-        if (!Files.isDirectory(directory)) return new ImageCatalog(Map.of(), craftEngine, themes);
         Map<String, Image> images = new TreeMap<>();
-        Set<String> models = new HashSet<>();
-        int glyphs = 0;
-        try (var paths = Files.walk(directory)) {
-            for (Path file : paths.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".png")).sorted().toList()) {
+        if (Files.isDirectory(directory)) {
+            Set<String> paths = new HashSet<>();
+            int next = FIRST_GLYPH;
+            List<Path> files;
+            try (var walk = Files.walk(directory)) {
+                files = walk.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".png")).sorted().toList();
+            }
+            for (Path file : files) {
                 String source = directory.relativize(file).toString().replace('\\', '/');
                 BufferedImage image = ImageIO.read(file.toFile());
                 if (image == null) throw new IOException(Messages.tr("image-catalog.007", source));
@@ -115,34 +199,71 @@ final class ImageCatalog {
                 if (width < 1 || height < 1 || width > 1024 || height > 1024)
                     throw new IOException(Messages.tr("image-catalog.006", source));
                 String path = path(source);
-                if (!models.add(path)) throw new IOException(Messages.tr("image-catalog.005", source));
-                boolean glyph = width <= GLYPH_LIMIT && height <= GLYPH_LIMIT;
-                images.put(source, new Image(source, MODEL_PREFIX + path, width, height,
-                    pad(width), pad(height), file, ResourceNamespace.id("item/image/" + path),
-                    glyph ? FIRST_GLYPH + glyphs++ : 0, glyph ? actualWidth(image) : 0));
+                if (!paths.add(path)) throw new IOException(Messages.tr("image-catalog.005", source));
+                int[] grid = tiles(width, height);
+                int[][] codes = new int[grid[1]][grid[0]], actual = new int[grid[1]][grid[0]];
+                for (int r = 0; r < grid[1]; r++)
+                    for (int c = 0; c < grid[0]; c++) {
+                        codes[r][c] = next++;
+                        int x = c * grid[2], y = r * grid[3];
+                        actual[r][c] = actualWidth(image, x, y, Math.min(grid[2], width - x), Math.min(grid[3], height - y));
+                    }
+                if (next >= SPACES) throw new IOException(Messages.tr("image-catalog.004", next - FIRST_GLYPH));
+                images.put(source, new Image(source, "", width, height, file, "", characters(codes, actual, grid[2], width),
+                    0xFFFFFF));
             }
         }
-        if (glyphs > FIRST_SPACE - FIRST_GLYPH) throw new IOException(Messages.tr("image-catalog.004", glyphs));
-        return new ImageCatalog(images, craftEngine, themes);
+        Codes codes = null;
+        if (craftEngine != null) {
+            codes = new Codes(folder.resolve(CODES));
+            List<String> textures = new ArrayList<>();
+            for (var sprite : craftEngine.items().sprites()) textures.add(sprite.texture());
+            codes.assign(textures);
+        }
+        return new ImageCatalog(images, craftEngine, themes, codes);
     }
 
     static boolean dynamic(String source) { return source.indexOf('{') >= 0; }
 
-    /** A PNG path relative to {@code images/}, or a vanilla item/block texture. */
+    /** A PNG path relative to {@code images/}, a CraftEngine texture or a vanilla item/block texture. */
     Image resolve(String source) {
         Image image = images.get(source);
         if (image != null) return image;
         if (source.startsWith(CraftEngineImages.PREFIX)) {
-            var texture = craftEngine().texture(source);
-            return new Image(source, CRAFT_ENGINE + texture.texture().replace(':', '/'), texture.width(),
-                texture.height(), texture.width(), texture.height(), null, texture.texture());
+            String texture = craftEngine().texture(source);
+            var sprite = craftEngine().items().texture(texture);
+            if (sprite == null)
+                throw new IllegalArgumentException(Messages.tr("image-catalog.008", GLYPH_LIMIT, GLYPH_LIMIT, source));
+            try { codes.assign(List.of(texture)); }
+            catch (IOException error) { throw new IllegalArgumentException(error.getMessage(), error); }
+            return picture(sprite, source);
         }
         if (VANILLA_SOURCE.matcher(source).matches()) {
             String texture = source.substring("minecraft:".length());
-            return new Image(source, VANILLA + texture, VANILLA_SIZE, VANILLA_SIZE, VANILLA_SIZE, VANILLA_SIZE,
-                null, source);
+            return new Image(source, VANILLA + texture, VANILLA_SIZE, VANILLA_SIZE, null, source, "", 0xFFFFFF);
         }
         throw new IllegalArgumentException(Messages.tr("image-catalog.003", source));
+    }
+
+    /** The picture of a CraftEngine item drawn flat (by client item model or CE item ID); null when it has none. */
+    Image sprite(String model) {
+        if (craftEngine == null || model.isEmpty()) return null;
+        return picture(craftEngine.items().sprite(model), model);
+    }
+
+    /** The client item model to draw for {@code value}: a CE item ID's own model, anything else unchanged. */
+    String model(String value) {
+        if (craftEngine == null || value.isEmpty()) return value;
+        String model = craftEngine.items().model(value);
+        return model == null ? value : model;
+    }
+
+    private Image picture(CraftEngineItems.Sprite sprite, String source) {
+        if (sprite == null || codes == null) return null;
+        Integer code = codes.get(sprite.texture());
+        if (code == null) return null;
+        String characters = characters(new int[][]{{code}}, new int[][]{{sprite.actual()}}, sprite.width(), sprite.width());
+        return new Image(source, "", sprite.width(), sprite.height(), sprite.file(), sprite.texture(), characters, sprite.color());
     }
 
     CraftEngineImages craftEngine() {
@@ -159,49 +280,77 @@ final class ImageCatalog {
     Collection<Image> all() { return images.values(); }
 
     /**
-     * Writes every catalog image plus the vanilla references the compiled pages use. Vanilla textures are only
-     * referenced; variable-built sources can therefore only name catalog images.
+     * Writes the font of every catalog image (copied, padded to whole tiles) and flat CraftEngine texture (referenced
+     * in place), plus the flat models of the vanilla textures the compiled pages use.
      */
     void write(Path pack, Collection<String> usedModels) throws IOException {
         List<Object> providers = new ArrayList<>();
         Map<String, Integer> spaces = new TreeMap<>();
         for (Image image : images.values()) {
-            BufferedImage source = ImageIO.read(image.file.toFile());
-            BufferedImage padded = new BufferedImage(image.paddedWidth, image.paddedHeight, BufferedImage.TYPE_INT_ARGB);
-            for (int y = 0; y < image.height; y++)
-                for (int x = 0; x < image.width; x++) padded.setRGB(x, y, source.getRGB(x, y));
-            Path texture = pack.resolve("assets/lumamenu/textures/item/image/" + path(image.source) + ".png");
-            Files.createDirectories(texture.getParent());
-            if (!ImageIO.write(padded, "png", texture.toFile())) throw new IOException(Messages.tr("image-catalog.001"));
-            model(pack, image);
-            if (image.code == 0) continue;
-            // The font atlas needs no padding: the bitmap keeps the original pixels.
+            int[] grid = tiles(image.width, image.height);
+            int columns = grid[0], rows = grid[1], cellWidth = grid[2], cellHeight = grid[3];
             Path glyph = pack.resolve("assets/lumamenu/textures/font/image/" + path(image.source) + ".png");
             Files.createDirectories(glyph.getParent());
-            Files.copy(image.file, glyph, StandardCopyOption.REPLACE_EXISTING);
-            providers.add(Map.of("type", "bitmap", "file", "lumamenu:font/image/" + path(image.source) + ".png",
-                "height", 2 * image.height, "ascent", image.height - 2,
-                "chars", List.of(Character.toString(image.code))));
-            spaces.put(Character.toString(FIRST_SPACE + completion(image)), completion(image));
+            if (columns == 1 && rows == 1) Files.copy(image.file, glyph, StandardCopyOption.REPLACE_EXISTING);
+            else {
+                BufferedImage source = ImageIO.read(image.file.toFile());
+                BufferedImage padded = new BufferedImage(columns * cellWidth, rows * cellHeight, BufferedImage.TYPE_INT_ARGB);
+                for (int y = 0; y < image.height; y++)
+                    for (int x = 0; x < image.width; x++) padded.setRGB(x, y, source.getRGB(x, y));
+                if (!ImageIO.write(padded, "png", glyph.toFile())) throw new IOException(Messages.tr("image-catalog.001"));
+            }
+            int[] chars = image.characters.codePoints().filter(c -> c < SPACES).toArray();
+            for (int r = 0; r < rows; r++) {
+                List<String> grid2 = new ArrayList<>();
+                for (int row = 0; row < rows; row++) {
+                    StringBuilder line = new StringBuilder();
+                    for (int c = 0; c < columns; c++) line.appendCodePoint(row == r ? chars[r * columns + c] : 0);
+                    grid2.add(line.toString());
+                }
+                providers.add(bitmap("lumamenu:font/image/" + path(image.source) + ".png", 2 * cellHeight,
+                    image.top() - 2 - 2 * cellHeight * r, grid2));
+            }
+            image.characters.codePoints().filter(c -> c >= SPACES).forEach(c -> spaces.put(Character.toString(c), c - SPACES - SPACE_RANGE));
+        }
+        if (codes != null) {
+            // Every listed texture CE still has, so variable icons of any flat item find their character.
+            for (var entry : new TreeMap<>(codes.all()).entrySet()) {
+                var sprite = craftEngine.items().texture(entry.getKey());
+                if (sprite == null) continue;
+                int code = entry.getValue();
+                List<String> grid = new ArrayList<>();
+                for (int r = 0; r < sprite.rows(); r++) {
+                    StringBuilder line = new StringBuilder();
+                    for (int c = 0; c < sprite.columns(); c++) line.appendCodePoint(r == 0 && c == 0 ? code : 0);
+                    grid.add(line.toString());
+                }
+                String texture = sprite.texture();
+                providers.add(bitmap(texture + ".png", 2 * sprite.height(), sprite.height() - 2, grid));
+                int completion = 2 * sprite.width() + 2 - (2 * sprite.actual() + 1);
+                spaces.put(Character.toString(space(completion)), completion);
+            }
         }
         if (!providers.isEmpty()) {
             providers.addFirst(Map.of("type", "space", "advances", spaces));
             write(pack, "assets/lumamenu/font/images.json", new com.google.gson.Gson().toJson(Map.of("providers", providers)));
         }
         for (String model : new TreeSet<>(usedModels))
-            if (model.startsWith(VANILLA)) {
-                String texture = model.substring(VANILLA.length());
-                model(pack, resolve("minecraft:" + texture));
-            } else if (model.startsWith(CRAFT_ENGINE)) {
-                String texture = model.substring(CRAFT_ENGINE.length()).replaceFirst("/", ":");
-                model(pack, new Image(model, model, VANILLA_SIZE, VANILLA_SIZE, VANILLA_SIZE, VANILLA_SIZE, null, texture));
-            }
+            if (model.startsWith(VANILLA)) model(pack, resolve("minecraft:" + model.substring(VANILLA.length())));
+    }
+
+    private static Map<String, Object> bitmap(String file, int height, int ascent, List<String> chars) {
+        Map<String, Object> provider = new LinkedHashMap<>();
+        provider.put("type", "bitmap");
+        provider.put("file", file);
+        provider.put("height", height);
+        provider.put("ascent", ascent);
+        provider.put("chars", chars);
+        return provider;
     }
 
     private static void model(Path pack, Image image) throws IOException {
         String path = image.model.substring(MODEL_PREFIX.length());
-        float u = 16f * image.width / image.paddedWidth, v = 16f * image.height / image.paddedHeight;
-        String face = "{\"texture\":\"#image\",\"uv\":[0,0," + u + "," + v + "],\"tintindex\":0}";
+        String face = "{\"texture\":\"#image\",\"uv\":[0,0,16,16],\"tintindex\":0}";
         write(pack, "assets/lumamenu/models/image/" + path + ".json",
             "{\"gui_light\":\"front\",\"textures\":{\"image\":\"" + image.texture + "\",\"particle\":\"" + image.texture
                 + "\"},\"elements\":[{\"from\":[0,0,8],\"to\":[16,16,8],\"light_emission\":15,"
@@ -217,13 +366,11 @@ final class ImageCatalog {
         Files.writeString(path, text);
     }
 
-    static int pad(int size) { return (size + 15) / 16 * 16; }
-
     /** 26.3 {@code BitmapProvider.getActualGlyphWidth}: trailing fully transparent columns do not advance. */
-    private static int actualWidth(BufferedImage image) {
-        for (int x = image.getWidth() - 1; x >= 0; x--)
-            for (int y = 0; y < image.getHeight(); y++)
-                if ((image.getRGB(x, y) >>> 24) != 0) return x + 1;
+    static int actualWidth(BufferedImage image, int x0, int y0, int width, int height) {
+        for (int x = width - 1; x >= 0; x--)
+            for (int y = 0; y < height; y++)
+                if ((image.getRGB(x0 + x, y0 + y) >>> 24) != 0) return x + 1;
         return 1;
     }
 

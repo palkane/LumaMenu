@@ -135,7 +135,7 @@ final class NativePlaneChecks {
     }
 
     /**
-     * A CraftEngine font image and an {@code image-render: glyph} image (its bitmap plus the space completing its line):
+     * A CraftEngine font image and a catalog image (its bitmap plus the space completing its line):
      * the real bitmap provider's quad, placed by the real renderer, on the predicted box.
      */
     private static void glyph(Path root) throws Exception {

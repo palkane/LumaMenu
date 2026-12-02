@@ -29,8 +29,8 @@ pages:
         pop: {element: buy, zoom: {0: 1, 3: 1.2, 8: 1}, curve: ease-out, start: play}
 ```
 
-- File keys: `format`, `id`, `title`, `permission`, `theme`, `look-down`, `corner-close`, `close-with-escape`, `reach-up`, `on-open`, `on-close`, `area`, `image-render`, `cinematic`, `session`, `data`, `forms`, `collections`, `entries`, `messages`, `samples`, `characters`, `pages`.
-- Page keys: `title`, `permission`, `elements`, `grids`, `motion`, `area`, `reach-up`, `look-down`, `corner-close`, `close-with-escape`, `on-open`, `on-close`, `image-render`, `cinematic`. A page takes the file's value for any key it leaves out (`elements`, `grids` and `motion` exist on pages only).
+- File keys: `format`, `id`, `title`, `permission`, `theme`, `look-down`, `corner-close`, `close-with-escape`, `reach-up`, `on-open`, `on-close`, `area`, `cinematic`, `session`, `data`, `forms`, `collections`, `entries`, `messages`, `samples`, `characters`, `pages`.
+- Page keys: `title`, `permission`, `elements`, `grids`, `motion`, `area`, `reach-up`, `look-down`, `corner-close`, `close-with-escape`, `on-open`, `on-close`, `cinematic`. A page takes the file's value for any key it leaves out (`elements`, `grids` and `motion` exist on pages only).
 - Without `theme:` a layout follows the player's theme and is compiled once per theme.
 - YAML anchors (`frame: &frame {...}` / `frame: *frame`) reuse elements across pages.
 - Older files convert once with `tools/convert_format4.py` and `tools/convert_motion.py` (they need `ruamel.yaml`).
@@ -58,8 +58,8 @@ Every element has exactly one **kind key**, whose value is the kind's main value
 | `bar` | `0..1`, `a/b` or `n%` | `size` | Progress bar (variables allowed). |
 | `rect` / `line` / `frame` | colour | `size` / `thickness` | Flat colour; `frame` draws four edges. |
 | `group` | child elements | | Children move together; `at` may be `'{variable}'` (no `turn`/`stretch` on it or around it). |
-| `item` / `block` | item ID | `model` `profile` `tints` `bounds` `dim` | Item display, inventory pose unless turned. A namespaced ID other than `minecraft:` is a CraftEngine item. `profile` is for `minecraft:player_head`; `dim: true` shows a darkened icon. |
-| `image` | image | `size` `tintable` | A PNG in `images/`, a `minecraft:item/…` / `minecraft:block/…` texture, `craftengine:image/<id>`, `craftengine:item/<id>`, `craftengine:<pack>/<path>`, or `'{variable}'` (images folder only). Fitted into the box keeping its aspect. |
+| `item` / `block` | item ID | `model` `profile` `tints` `bounds` `dim` | Item display, inventory pose unless turned. A namespaced ID other than `minecraft:` is a CraftEngine item; a CraftEngine item drawn from a single texture is shown as a glyph (also when `model: '{variable}'` names one). `profile` is for `minecraft:player_head`; `dim: true` shows a darkened icon. |
+| `image` | image | `size` `tintable` | A PNG in `images/`, a `minecraft:item/…` / `minecraft:block/…` texture, `craftengine:image/<id>`, `craftengine:item/<id>`, `craftengine:<pack>/<path>`, or `'{variable}'` (a PNG in `images/`, a CraftEngine texture or flat item). Fitted into the box keeping its aspect. Everything but vanilla textures is drawn as a TextDisplay glyph, unaffected by world lighting; PNGs over 256 pixels are split into tiles, and those taller than 512 can only be fixed sources. |
 | `grid` | spacing | `size` `color` | Coordinate lines for debugging, not an item grid. |
 
 Common keys: `at`, `layer`, `size: [w, h]` (either may be `auto`), `zoom` (uniform, 0.01..100), `stretch: [x, y, z]`, `turn: [x, y, z]` (degrees), `hidden: true` (not compiled), `show-if: '{variable}'` (must give `true`/`false`; group children inherit it), `color` (`'#RRGGBB'`, `'@token'` or `'{variable}'`), `click`, `double-click`, `hint` (a string or list, `&` colours allowed), `permission`, `passive: true` (shown, not clickable).

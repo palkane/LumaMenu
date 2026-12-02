@@ -1678,10 +1678,10 @@ public final class MenuChecks {
             && v.apply("panel/header-line").color() == 0xC9B9F7, "panel draws glow, frost fill, violet edge and header");
         near(v.apply("panel/glow").width(), 302, "panel glow sits one unit outside the edge");
         check(skin.visuals().stream().filter(x -> x.id().startsWith("panel/corner-")).count() == 4
-            && v.apply("panel/corner-tl").kind().equals("image")
-            && v.apply("panel/corner-br").itemModel().equals("lumamenu:image/theme/rift/corner-br")
+            && v.apply("panel/corner-tl").kind().equals("glyph")
+            && v.apply("panel/corner-br").itemModel().equals("images/theme/rift/corner-br.png")
             && Math.abs(v.apply("panel/corner-tr").width() - 7) < 1e-9, "panel corners are the theme's four images");
-        check(skin.lookDown(), "a themed panel with corner images looks down like any ItemDisplay page");
+        check(skin.lookDown(), "a themed page with an item icon looks down like any ItemDisplay page");
         check(v.apply("home/fill").color() == 0x8C6CF0 && v.apply("home/label").color() == 0xFFFFFF
             && v.apply("prefs/fill").color() == 0xFFFFFF && v.apply("prefs/label").color() == 0x33304A
             && skin.visuals().stream().noneMatch(x -> x.id().equals("home/edge-top")),
@@ -1705,7 +1705,7 @@ public final class MenuChecks {
         check(pv.apply("panel/glow").color() == 0x7A5A34 && pv.apply("panel/fill").color() == 0xF4EAD3
             && pv.apply("panel/inset-top").color() == 0xE0CDA2 && Math.abs(pv.apply("panel/inset-top").width() - 194) < 1e-9
             && pv.apply("panel/header-gem").color() == 0x9B74F0 && pv.apply("card/stripe").color() == 0x9B74F0
-            && pv.apply("panel/corner-tl").itemModel().equals("lumamenu:image/theme/parchment/corner-tl")
+            && pv.apply("panel/corner-tl").itemModel().equals("images/theme/parchment/corner-tl.png")
             && Math.abs(pv.apply("panel/corner-tl").width() - 8) < 1e-9,
             "parchment draws its inset frame, header gem, card stripe and brass corners");
         check(skin.visuals().stream().noneMatch(x -> x.id().endsWith("/inset-top") || x.id().endsWith("/header-gem")
@@ -4674,22 +4674,34 @@ public final class MenuChecks {
         wide.setRGB(0, 0, 0xFFFF0000);
         ImageIO.write(wide, "png", folder.resolve("Wide Tab.png").toFile());
         ImageIO.write(image(20, 20, 0x80FFFFFF), "png", folder.resolve("square.png").toFile());
+        // 2 x 3 tiles of 151 x 200 pixels: wider and taller than one 256-pixel glyph.
+        var big = image(301, 600, 0xFF808080);
+        big.setRGB(300, 599, 0xFFFF0000);
+        ImageIO.write(big, "png", folder.resolve("big.png").toFile());
         check(ImageCatalog.scan(dir.resolve("missing")).all().isEmpty(), "a missing images folder is an empty catalog");
         var catalog = ImageCatalog.scan(dir.resolve("images"));
-        check(catalog.all().size() == 2, "every PNG under images/ is catalogued");
+        check(catalog.all().size() == 3, "every PNG under images/ is catalogued");
         var wideImage = catalog.resolve("mainmenu/Wide Tab.png");
-        check(wideImage.width() == 31 && wideImage.height() == 14 && wideImage.paddedWidth() == 32
-            && wideImage.paddedHeight() == 16, "texture is padded to multiples of 16 without resampling");
-        check(wideImage.model().matches("lumamenu:image/mainmenu/wide_tab_[0-9a-f]{8}")
-            && !wideImage.model().equals(catalog.resolve("mainmenu/square.png").model()),
-            "names needing changes become valid resource paths with a stable hash");
-        check(catalog.resolve("mainmenu/square.png").model().equals("lumamenu:image/mainmenu/square"),
-            "already valid names are kept as they are");
-        check(ImageCatalog.path("mainmenu/Wide Tab.png").equals(ImageCatalog.path("mainmenu/Wide Tab.png"))
-            && !ImageCatalog.path("a/B.png").equals(ImageCatalog.path("a/b_.png")), "model names are stable and distinct");
+        check(wideImage.width() == 31 && wideImage.height() == 14 && wideImage.glyph() && wideImage.centred()
+            && wideImage.characters().codePointCount(0, wideImage.characters().length()) == 2
+            && wideImage.reference().equals("images/mainmenu/Wide Tab.png") && wideImage.model().isEmpty(),
+            "every catalog PNG is a font glyph: its character plus the space completing its line");
+        check(ImageCatalog.path("mainmenu/Wide Tab.png").matches("mainmenu/wide_tab_[0-9a-f]{8}")
+            && ImageCatalog.path("mainmenu/square.png").equals("mainmenu/square")
+            && !ImageCatalog.path("a/B.png").equals(ImageCatalog.path("a/b_.png")),
+            "names needing changes become valid resource paths with a stable hash; valid names are kept");
+        var bigImage = catalog.resolve("mainmenu/big.png");
+        int[] tiles = ImageCatalog.tiles(301, 600);
+        check(tiles[0] == 2 && tiles[1] == 3 && tiles[2] == 151 && tiles[3] == 200
+            && bigImage.characters().codePoints().filter(c -> c < 0xF6000).count() == 6,
+            "a picture over 256 pixels is split into equal tiles of at most 256");
+        var bigGlyph = ImageCatalog.glyph(bigImage);
+        check(!bigImage.centred() && bigGlyph.top() == 402 && bigGlyph.bottom() == 402 - 1200
+            && bigGlyph.left() == -301 && bigGlyph.right() == 301,
+            "three tile rows sit as high as the top bitmap's ascent allows (ascent <= height)");
         var diamond = catalog.resolve("minecraft:item/diamond");
         check(diamond.model().equals("lumamenu:image/vanilla/item/diamond") && diamond.texture().equals("minecraft:item/diamond")
-            && diamond.file() == null, "vanilla item textures are referenced, not copied");
+            && diamond.file() == null && !diamond.glyph(), "vanilla item textures stay flat item models, referenced not copied");
         check(catalog.resolve("minecraft:block/stone").texture().equals("minecraft:block/stone"), "vanilla block textures too");
         rejects(() -> catalog.resolve("mainmenu/nope.png"), "unknown PNG paths are rejected at reload");
         rejects(() -> catalog.resolve("minecraft:gui/sprites/container/slot/shield"),
@@ -4704,16 +4716,25 @@ public final class MenuChecks {
                   wide: {image: 'mainmenu/Wide Tab.png', size: [62, 62], at: [100, 50], hint: 宽图, click: 'callback: wide'}
                   square: {image: mainmenu/square.png, size: [40, 20], tintable: true, color: '#FF0000', at: [200, 50]}
                   plain: {image: mainmenu/square.png, color: '#00FF00', at: [230, 50]}
-                  diamond: {image: 'minecraft:item/diamond', size: [16, 16], at: [260, 50]}
                   dynamic: {image: '{icon}', size: [40, 40], at: [320, 50], click: 'callback: icon'}
+                  big: {image: mainmenu/big.png, size: [30, 60], at: [400, 90]}
+              vanilla:
+                elements:
+                  diamond: {image: 'minecraft:item/diamond', size: [16, 16], at: [260, 50]}
             """);
-        var page = Layouts.load(layouts).get("pics");
+        var pages = Layouts.load(layouts);
+        var page = pages.get("pics");
         Map<String, Layouts.Visual> visuals = new HashMap<>();
         for (var v : page.visuals()) visuals.put(v.id(), v);
         var w = visuals.get("wide");
-        check(w.kind().equals("image") && w.itemModel().equals(wideImage.model()) && w.source().isEmpty()
+        check(w.kind().equals("glyph") && w.itemModel().equals(wideImage.reference()) && w.source().isEmpty()
+            && w.glyph().font().equals(ImageCatalog.FONT.asString()) && w.content().equals(wideImage.characters())
+            && w.glyph().left() == -31 && w.glyph().right() == 31 && w.glyph().bottom() == -14 && w.glyph().top() == 14
             && Math.abs(w.width() - 62) < 1e-9 && Math.abs(w.height() - 62 * 14 / 31.0) < 1e-9,
-            "a wide image fills the box width and keeps its aspect (contain)");
+            "a catalog image is a glyph spanning [-w, w] x [-h, h] text pixels that keeps its aspect in the box");
+        var center = Transforms.center(w);
+        check(Math.abs(center.x) < 1e-9 && Math.abs(center.y) < 1e-9 && Math.abs(Transforms.center(visuals.get("big")).y) > 1,
+            "a centred picture sits on the display origin; a taller one is offset by its rectangle");
         var wideControl = page.controls().stream().filter(c -> c.id().equals("wide")).findFirst().orElseThrow();
         check(wideControl.box().width() == 62 && wideControl.box().height() == 28 && wideControl.actions().equals(List.of("callback: wide")),
             "the click area is the fitted image, not the whole box");
@@ -4722,135 +4743,71 @@ public final class MenuChecks {
             "a square image in a wide box keeps its aspect; tintable applies the color");
         check(visuals.get("plain").color() == 0xFFFFFF && visuals.get("plain").width() == 16,
             "untinted images ignore color and default to a 16 box");
-        check(visuals.get("diamond").itemModel().equals("lumamenu:image/vanilla/item/diamond"), "vanilla source model");
+        var vanilla = pages.get("vanilla").visuals().getFirst();
+        check(vanilla.kind().equals("image") && vanilla.itemModel().equals("lumamenu:image/vanilla/item/diamond"),
+            "vanilla textures keep their flat item model");
+        check(!page.lookDown() && pages.get("vanilla").lookDown(),
+            "a page of catalog glyphs is TextDisplays only and stays level; vanilla textures look down");
         var dynamic = visuals.get("dynamic");
-        check(dynamic.source().equals("{icon}") && dynamic.itemModel().isEmpty() && dynamic.width() == 40,
-            "variable sources keep the expression and the box until shown");
+        check(dynamic.kind().equals("glyph") && dynamic.source().equals("{icon}") && dynamic.glyph() == ImageCatalog.UNIT
+            && dynamic.width() == 40 && Math.abs(Transforms.center(dynamic).x) < 1e-9,
+            "a variable image keeps its expression and the unit rectangle until shown");
         rejects(() -> Layouts.parse("test", yaml("format: 4\nid: test\npages:\n  test:\n    elements: {i: {image: '', at: [226, 90]}}"), catalog), "image needs a source");
         rejects(() -> Layouts.parse("test", yaml("format: 4\nid: test\npages:\n  test:\n    elements: {i: {rect: '#FFFFFF', at: [226, 90], tintable: true}}"), catalog),
             "tintable only on images");
         rejects(() -> Layouts.parse("test", yaml("format: 4\nid: test\npages:\n  test:\n    elements: {i: {image: mainmenu/square.png, at: [226, 90], atlas: {x: 0, y: 0}}}"), catalog),
             "unknown keys such as atlas are refused instead of silently showing the whole sheet");
+        rejects(() -> Layouts.parse("test", yaml("format: 4\nid: test\nimage-render: glyph\npages:\n  test:\n    elements: {}"), catalog),
+            "image-render is gone: every non-vanilla picture is a glyph");
+
         Client client = new Client();
         List<PacketWrapper<?>> sent = new ArrayList<>();
         var renderer = displays((p, packet) -> { serialize(packet); sent.add(packet); });
         renderer.images(catalog);
         var prepared = DisplayRenderer.prepare(page, MAPPING);
         renderer.show(client.player, prepared, Map.of("icon", "mainmenu/Wide Tab.png"));
+        var spawns = sent.stream().filter(WrapperPlayServerSpawnEntity.class::isInstance)
+            .map(WrapperPlayServerSpawnEntity.class::cast).toList();
         var metadata = sent.stream().filter(WrapperPlayServerEntityMetadata.class::isInstance)
             .map(WrapperPlayServerEntityMetadata.class::cast).toList();
-        Map<String, WrapperPlayServerEntityMetadata> byId = new HashMap<>();
-        for (int i = 0; i < prepared.size(); i++) byId.put(prepared.get(i).visual().id(), metadata.get(i));
-        check(model(stack(byId.get("wide"))).equals(wideImage.model()) && tint(stack(byId.get("wide"))) == 0xFFFFFF,
-            "static images send their model, untinted");
-        check(tint(stack(byId.get("square"))) == 0xFF0000, "tinted images send their color");
-        int dynamicIndex = 0;
-        while (!prepared.get(dynamicIndex).visual().id().equals("dynamic")) dynamicIndex++;
+        Map<String, Integer> index = new HashMap<>();
+        for (int i = 0; i < prepared.size(); i++) index.put(prepared.get(i).visual().id(), i);
+        java.util.function.Function<List<EntityData<?>>, String> plain = data ->
+            net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize((Component) value(data, 23));
+        check(index.values().stream().allMatch(i -> spawns.get(i).getEntityType() == EntityTypes.TEXT_DISPLAY),
+            "catalog pictures are TextDisplays");
+        var wideText = (Component) value(metadata.get(index.get("wide")).getEntityMetadata(), 23);
+        check(plain.apply(metadata.get(index.get("wide")).getEntityMetadata()).equals(wideImage.characters())
+            && ImageCatalog.FONT.equals(wideText.font()) && wideText.color().value() == 0xFFFFFF,
+            "a fixed picture sends its characters in the image font, untinted");
+        check(((Component) value(metadata.get(index.get("square")).getEntityMetadata(), 23)).color().value() == 0xFF0000,
+            "tinted pictures color their text");
+        int dynamicIndex = index.get("dynamic");
         var p = prepared.get(dynamicIndex);
-        var scale = (com.github.retrooper.packetevents.util.Vector3f) value(byId.get("dynamic").getEntityMetadata(), 12);
-        check(model(stack(byId.get("dynamic"))).equals(wideImage.model())
-            && Math.abs(scale.getX() - p.sx()) < 1e-6 && Math.abs(scale.getY() - p.sy() * 14 / 31) < 1e-6,
-            "a variable source resolves at show time and is fitted into its box");
+        var scale = (com.github.retrooper.packetevents.util.Vector3f) value(metadata.get(dynamicIndex).getEntityMetadata(), 12);
+        check(Math.abs(scale.getX() - p.sx() / 62) < 1e-6 && Math.abs(scale.getY() - p.sy() * 14 / 31 / 28) < 1e-6
+            && plain.apply(metadata.get(dynamicIndex).getEntityMetadata()).equals(wideImage.characters()),
+            "a variable picture is scaled from the unit rectangle to its own size, fitted into the box");
         sent.clear();
         renderer.updateText(client.player, Map.of("icon", "mainmenu/square.png"));
-        check(sent.size() == 1 && model(stack((WrapperPlayServerEntityMetadata) sent.getFirst())).equals("lumamenu:image/mainmenu/square"),
-            "changing the variable swaps the image with one metadata packet");
-        var squareScale = (com.github.retrooper.packetevents.util.Vector3f) value(((WrapperPlayServerEntityMetadata) sent.getFirst()).getEntityMetadata(), 12);
-        check(Math.abs(squareScale.getX() - p.sx()) < 1e-6 && Math.abs(squareScale.getY() - p.sy()) < 1e-6,
-            "the new image is refitted to its own aspect");
+        var squareImage = catalog.resolve("mainmenu/square.png");
+        var swapped = ((WrapperPlayServerEntityMetadata) sent.getFirst()).getEntityMetadata();
+        var squareScale = (com.github.retrooper.packetevents.util.Vector3f) value(swapped, 12);
+        check(sent.size() == 1 && Math.abs(squareScale.getX() - p.sx() / 40) < 1e-6 && Math.abs(squareScale.getY() - p.sy() / 40) < 1e-6
+            && plain.apply(swapped).equals(squareImage.characters()),
+            "changing the variable swaps the characters and scale with one metadata packet");
         sent.clear();
         renderer.updateText(client.player, Map.of("icon", "mainmenu/square.png"));
         check(sent.isEmpty(), "an unchanged source sends nothing");
-        renderer.updateText(client.player, Map.of("icon", "mainmenu/nope.png"));
-        check(stack((WrapperPlayServerEntityMetadata) sent.getFirst()).isEmpty(), "an unknown runtime image shows nothing");
-        renderer.close(client.player);
-        Path zip = MenuResources.export(dir.resolve("export"), true, catalog, Set.of("lumamenu:image/vanilla/item/diamond"));
-        try (ZipFile archive = new ZipFile(zip.toFile())) {
-            String path = wideImage.model().substring(ImageCatalog.MODEL_PREFIX.length());
-            var texture = ImageIO.read(archive.getInputStream(archive.getEntry("assets/lumamenu/textures/item/image/" + path + ".png")));
-            check(texture.getWidth() == 32 && texture.getHeight() == 16 && texture.getRGB(0, 0) == 0xFFFF0000
-                && texture.getRGB(30, 13) == 0xFF2040C0 && (texture.getRGB(31, 0) >>> 24) == 0 && (texture.getRGB(0, 15) >>> 24) == 0,
-                "padded texture keeps the original pixels in the top-left and pads with transparency");
-            var model = JsonParser.parseString(new String(archive.getInputStream(
-                archive.getEntry("assets/lumamenu/models/image/" + path + ".json")).readAllBytes())).getAsJsonObject();
-            var uv = model.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces")
-                .getAsJsonObject("north").getAsJsonArray("uv");
-            check(uv.get(2).getAsFloat() == 15.5f && uv.get(3).getAsFloat() == 14f
-                && model.getAsJsonObject("textures").get("image").getAsString().equals("lumamenu:item/image/" + path),
-                "the face UV covers exactly the original pixels of the items-atlas texture");
-            check(archive.getEntry("assets/lumamenu/items/image/" + path + ".json") != null
-                && archive.getEntry("assets/lumamenu/models/image/vanilla/item/diamond.json") != null
-                && archive.getEntry("assets/lumamenu/models/image/vanilla/block/stone.json") == null,
-                "item definitions for every image, vanilla models only where pages use them");
-            Path evidence = Path.of("build/native-evidence/image-model.json");
-            Files.writeString(evidence, model.toString());
+        for (String none : List.of("mainmenu/nope.png", "mainmenu/big.png", "minecraft:item/diamond")) {
+            renderer.updateText(client.player, Map.of("icon", "mainmenu/square.png"));
+            sent.clear();
+            renderer.updateText(client.player, Map.of("icon", none));
+            check(plain.apply(((WrapperPlayServerEntityMetadata) sent.getFirst()).getEntityMetadata()).isEmpty(),
+                "a variable picture shows nothing for " + none + " (unknown, not centred, or a vanilla texture)");
         }
-        glyphImages(dir, catalog);
-        craftEngineImages();
-    }
+        renderer.close(client.player);
 
-    /** {@code image-render: glyph}: catalog images become centred font glyphs, so the page needs no look-down. */
-    private static void glyphImages(Path dir, ImageCatalog catalog) throws Exception {
-        Path layouts = Files.createDirectories(dir.resolve("glyph-layouts"));
-        Files.writeString(layouts.resolve("glyphs.yml"), """
-            format: 4
-            id: glyphs
-            image-render: glyph
-            area: [452, 180]
-            pages:
-              glyphs:
-                elements:
-                  wide: {image: 'mainmenu/Wide Tab.png', size: [62, 62], at: [100, 50], click: 'callback: wide'}
-                  dynamic: {image: '{icon}', size: [40, 40], at: [320, 50]}
-            """);
-        Files.writeString(layouts.resolve("models.yml"), """
-            format: 4
-            id: models
-            area: [452, 180]
-            pages:
-              models:
-                elements:
-                  wide: {image: 'mainmenu/Wide Tab.png', size: [62, 62], at: [100, 50]}
-            """);
-        var pages = Layouts.load(layouts);
-        var page = pages.get("glyphs");
-        Map<String, Layouts.Visual> visuals = new HashMap<>();
-        for (var v : page.visuals()) visuals.put(v.id(), v);
-        var wideImage = catalog.resolve("mainmenu/Wide Tab.png");
-        var w = visuals.get("wide");
-        check(w.kind().equals("glyph") && w.glyph().font().equals(ImageCatalog.FONT.asString())
-            && w.glyph().left() == -31 && w.glyph().right() == 31 && w.glyph().bottom() == -14 && w.glyph().top() == 14
-            && Math.abs(w.width() - 62) < 1e-9 && Math.abs(w.height() - 62 * 14 / 31.0) < 1e-9,
-            "a glyph image spans [-w, w] x [-h, h] text pixels and keeps its aspect in the box");
-        check(w.content().equals(ImageCatalog.characters(wideImage)) && w.content().codePointCount(0, w.content().length()) == 2,
-            "a glyph image is its character plus the space completing its line");
-        check(!page.lookDown() && pages.get("models").lookDown(),
-            "a page drawing only glyphs does not look down; a page may keep item models");
-        check(pages.get("models").visuals().getFirst().kind().equals("image"), "image-render: model keeps flat models");
-        var dynamic = visuals.get("dynamic");
-        check(dynamic.kind().equals("glyph") && dynamic.source().equals("{icon}") && dynamic.glyph() == ImageCatalog.UNIT,
-            "a variable glyph image keeps its expression and the unit rectangle until shown");
-        var center = Transforms.center(w);
-        check(Math.abs(center.x) < 1e-9 && Math.abs(center.y) < 1e-9 && Math.abs(Transforms.center(dynamic).x) < 1e-9,
-            "glyph images are centred on the display origin like flat image models");
-
-        Client client = new Client();
-        List<PacketWrapper<?>> sent = new ArrayList<>();
-        var renderer = displays((p, packet) -> { serialize(packet); sent.add(packet); });
-        renderer.images(catalog);
-        var prepared = DisplayRenderer.prepare(page, MAPPING);
-        renderer.show(client.player, prepared, Map.of("icon", "mainmenu/Wide Tab.png"));
-        var metadata = sent.stream().filter(WrapperPlayServerEntityMetadata.class::isInstance)
-            .map(WrapperPlayServerEntityMetadata.class::cast).toList();
-        int index = 0;
-        while (!prepared.get(index).visual().id().equals("dynamic")) index++;
-        var p = prepared.get(index);
-        var scale = (com.github.retrooper.packetevents.util.Vector3f) value(metadata.get(index).getEntityMetadata(), 12);
-        check(Math.abs(scale.getX() - p.sx() / 62) < 1e-6 && Math.abs(scale.getY() - p.sy() * 14 / 31 / 28) < 1e-6,
-            "a variable glyph is scaled from the unit rectangle to its own size, fitted into the box");
-        int wideIndex = 0;
-        while (!prepared.get(wideIndex).visual().id().equals("wide")) wideIndex++;
-        var wideText = (net.kyori.adventure.text.Component) value(metadata.get(wideIndex).getEntityMetadata(), 23);
         // Native replay (NativePlaneChecks): the real bitmap provider and renderer draw this glyph on its rectangle.
         Path evidence = Files.createDirectories(Path.of("build/native-evidence/glyph/assets/lumamenu/textures/font/image"));
         String widePath = ImageCatalog.path("mainmenu/Wide Tab.png");
@@ -4864,72 +4821,116 @@ public final class MenuChecks {
         fixture.addProperty("file", "lumamenu:font/image/" + widePath + ".png");
         JsonObject space = new JsonObject();
         space.addProperty("code", w.content().codePointAt(2));
-        space.addProperty("advance", 2 * (wideImage.width() - wideImage.actual()) + 1);
+        space.addProperty("advance", 1);
         fixture.add("space", space);
         Files.writeString(Path.of("build/native-evidence/glyph/image-glyph.json"), fixture.toString());
-        var text = (net.kyori.adventure.text.Component) value(metadata.get(index).getEntityMetadata(), 23);
-        check(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(text)
-                .equals(ImageCatalog.characters(wideImage)) && ImageCatalog.FONT.equals(text.font()),
-            "a variable glyph sends the named image's characters in the image font");
-        sent.clear();
-        renderer.updateText(client.player, Map.of("icon", "mainmenu/square.png"));
-        var square = catalog.resolve("mainmenu/square.png");
-        var swapped = ((WrapperPlayServerEntityMetadata) sent.getFirst()).getEntityMetadata();
-        var squareScale = (com.github.retrooper.packetevents.util.Vector3f) value(swapped, 12);
-        check(sent.size() == 1 && Math.abs(squareScale.getX() - p.sx() / 40) < 1e-6 && Math.abs(squareScale.getY() - p.sy() / 40) < 1e-6
-            && net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-                .serialize((net.kyori.adventure.text.Component) value(swapped, 23)).equals(ImageCatalog.characters(square)),
-            "changing the variable swaps the glyph and its scale with one metadata packet");
-        sent.clear();
-        renderer.updateText(client.player, Map.of("icon", "mainmenu/nope.png"));
-        check(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-                .serialize((net.kyori.adventure.text.Component) value(((WrapperPlayServerEntityMetadata) sent.getFirst()).getEntityMetadata(), 23)).isEmpty(),
-            "an unknown runtime glyph image shows nothing");
-        renderer.close(client.player);
-        rejects(() -> Layouts.parse("test", yaml("format: 4\nid: test\nimage-render: glyph\npages:\n  test:\n    elements: {i: {image: 'minecraft:item/diamond', at: [226, 90]}}"), catalog),
-            "vanilla textures are not in the image font and are refused in glyph mode");
-        rejects(() -> Layouts.parse("test", yaml("format: 4\nid: test\nimage-render: picture\npages:\n  test:\n    elements: {}"), catalog),
-            "image-render accepts only model or glyph");
 
-        Path zip = MenuResources.export(dir.resolve("glyph-export"), true, catalog, Set.of());
+        Path zip = MenuResources.export(dir.resolve("export"), true, catalog, Set.of("lumamenu:image/vanilla/item/diamond"));
         try (ZipFile archive = new ZipFile(zip.toFile())) {
-            String path = ImageCatalog.path("mainmenu/Wide Tab.png");
-            var texture = ImageIO.read(archive.getInputStream(archive.getEntry("assets/lumamenu/textures/font/image/" + path + ".png")));
+            var texture = ImageIO.read(archive.getInputStream(archive.getEntry("assets/lumamenu/textures/font/image/" + widePath + ".png")));
             check(texture.getWidth() == 31 && texture.getHeight() == 14 && texture.getRGB(0, 0) == 0xFFFF0000,
-                "the font texture is the unpadded original");
+                "a one-tile font texture is the unpadded original");
+            var bigTexture = ImageIO.read(archive.getInputStream(archive.getEntry("assets/lumamenu/textures/font/image/mainmenu/big.png")));
+            check(bigTexture.getWidth() == 302 && bigTexture.getHeight() == 600 && bigTexture.getRGB(300, 599) == 0xFFFF0000
+                && (bigTexture.getRGB(301, 0) >>> 24) == 0, "a tiled texture keeps its pixels and pads to whole tiles");
             var font = JsonParser.parseString(new String(archive.getInputStream(
                 archive.getEntry("assets/lumamenu/font/images.json")).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
             var providers = font.getAsJsonArray("providers");
             check(providers.get(0).getAsJsonObject().get("type").getAsString().equals("space"), "the line-completing spaces come first");
-            com.google.gson.JsonObject wide = null;
+            JsonObject wideProvider = null;
+            List<JsonObject> bigProviders = new ArrayList<>();
+            boolean valid = true;
             for (var element : providers) {
                 var provider = element.getAsJsonObject();
-                if (provider.has("file") && provider.get("file").getAsString().equals("lumamenu:font/image/" + path + ".png")) wide = provider;
+                if (!provider.has("file")) continue;
+                valid &= provider.get("ascent").getAsInt() <= provider.get("height").getAsInt();
+                if (provider.get("file").getAsString().equals("lumamenu:font/image/" + widePath + ".png")) wideProvider = provider;
+                if (provider.get("file").getAsString().equals("lumamenu:font/image/mainmenu/big.png")) bigProviders.add(provider);
             }
-            check(wide != null && wide.get("height").getAsInt() == 28 && wide.get("ascent").getAsInt() == 12
-                && wide.getAsJsonArray("chars").get(0).getAsString().codePointAt(0) == wideImage.code(),
+            check(valid, "no bitmap's ascent exceeds its height (26.3 rejects the font otherwise)");
+            check(wideProvider != null && wideProvider.get("height").getAsInt() == 28 && wideProvider.get("ascent").getAsInt() == 12
+                && wideProvider.getAsJsonArray("chars").get(0).getAsString().codePointAt(0) == wideImage.characters().codePointAt(0),
                 "each image is a bitmap twice its height with ascent height-2 on its own character");
+            check(bigProviders.size() == 3 && bigProviders.stream().allMatch(b -> b.get("height").getAsInt() == 400
+                    && b.getAsJsonArray("chars").size() == 3)
+                && bigProviders.get(0).get("ascent").getAsInt() == 400 && bigProviders.get(1).get("ascent").getAsInt() == 0
+                && bigProviders.get(2).get("ascent").getAsInt() == -400,
+                "a tiled picture has one bitmap per tile row, each row lower by twice the tile height");
             int completion = providers.get(0).getAsJsonObject().getAsJsonObject("advances")
-                .get(Character.toString(ImageCatalog.characters(wideImage).codePointAt(2))).getAsInt();
-            check(2 * wideImage.actual() + 1 + completion == 2 * 31 + 2,
-                "the bitmap advance plus its space is 2 * width + 2, centring the glyph");
+                .get(Character.toString(wideImage.characters().codePointAt(2))).getAsInt();
+            check(2 * 31 + 1 + completion == 2 * 31 + 2, "the bitmap advance plus its space is 2 * width + 2, centring the glyph");
+            check(archive.getEntry("assets/lumamenu/models/image/vanilla/item/diamond.json") != null
+                && archive.getEntry("assets/lumamenu/models/image/vanilla/block/stone.json") == null
+                && archive.getEntry("assets/lumamenu/models/image/mainmenu/square.json") == null,
+                "flat models only for the vanilla textures pages use; catalog images have none");
+            var model = JsonParser.parseString(new String(archive.getInputStream(
+                archive.getEntry("assets/lumamenu/models/image/vanilla/item/diamond.json")).readAllBytes())).getAsJsonObject();
+            Files.writeString(Path.of("build/native-evidence/image-model.json"), model.toString());
         }
+        craftEngineImages();
     }
 
-    /** A CraftEngine resources folder beside the plugin: font images, an atlas cell, an item and a PNG path. */
+    /**
+     * A CraftEngine resources folder beside the plugin: font images, an atlas cell, flat and 3D items, templates and
+     * PNG paths.
+     */
     private static void craftEngineImages() throws Exception {
         Path plugins = Files.createTempDirectory(root, "ce-plugins-");
         Path layouts = Files.createDirectories(plugins.resolve("LumaMenu/layouts"));
         Path pack = plugins.resolve("CraftEngine/resources/testpack");
         Path textures = Files.createDirectories(pack.resolve("resourcepack/assets/testns/textures/font"));
-        Files.createDirectories(pack.resolve("resourcepack/assets/testns/textures/item"));
+        Path itemTextures = Files.createDirectories(pack.resolve("resourcepack/assets/testns/textures/item"));
+        Path models = Files.createDirectories(pack.resolve("resourcepack/assets/testns/models/item"));
         // 12x8 cell whose last two columns are transparent: the advance follows the visible 10 columns.
         var logo = image(12, 8, 0);
         for (int y = 0; y < 8; y++) for (int x = 0; x < 10; x++) logo.setRGB(x, y, 0xFFFFFFFF);
         ImageIO.write(logo, "png", textures.resolve("logo.png").toFile());
         ImageIO.write(image(32, 32, 0xFF00FF00), "png", textures.resolve("sheet.png").toFile());
-        ImageIO.write(image(16, 32, 0xFF0000FF), "png", pack.resolve("resourcepack/assets/testns/textures/item/knife.png").toFile());
+        ImageIO.write(image(16, 32, 0xFF0000FF), "png", itemTextures.resolve("knife.png").toFile());
+        var gemTexture = image(16, 16, 0);
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 12; x++) gemTexture.setRGB(x, y, 0xFFFFFFFF);
+        ImageIO.write(gemTexture, "png", itemTextures.resolve("gem.png").toFile());
+        ImageIO.write(image(16, 48, 0xFFFFFF00), "png", itemTextures.resolve("spark.png").toFile());
+        Files.writeString(itemTextures.resolve("spark.png.mcmeta"), "{\"animation\": {\"frametime\": 2}}");
+        ImageIO.write(image(300, 300, 0xFFFFFFFF), "png", itemTextures.resolve("huge.png").toFile());
+        Files.writeString(models.resolve("wand.json"), "{\"parent\": \"minecraft:item/handheld\", \"textures\": {\"layer0\": \"testns:item/gem\"}}");
+        Files.writeString(models.resolve("cube.json"), "{\"parent\": \"minecraft:block/block\", \"textures\": {\"all\": \"testns:item/gem\"},"
+            + " \"elements\": [{\"from\": [0, 0, 0], \"to\": [16, 16, 16], \"faces\": {}}]}");
         Files.createDirectories(pack.resolve("configuration"));
+        String items = """
+            templates:
+              testns:flat:
+                material: paper
+                model:
+                  type: minecraft:model
+                  path: 'testns:item/${name}'
+                  generation:
+                    parent: 'minecraft:item/generated'
+                    textures: {layer0: 'testns:item/${name}'}
+            items:
+              testns:knife:
+                material: paper
+              testns:gem:
+                template: testns:flat
+                arguments: {name: gem}
+              testns:spark:
+                template: testns:flat
+                arguments: {name: spark}
+              testns:ruby:
+                material: paper
+                item_model: testns:red_gem
+                model: {type: minecraft:model, path: 'testns:item/wand', tints: [{type: minecraft:constant, value: 16711680}]}
+              testns:cube:
+                material: paper
+                model: {type: minecraft:model, path: 'testns:item/cube'}
+              testns:two:
+                material: paper
+                model: {path: 'testns:item/two', generation: {parent: 'minecraft:item/generated', textures: {layer0: 'testns:item/gem', layer1: 'testns:item/knife'}}}
+              testns:moving:
+                material: paper
+                model: {type: minecraft:select, property: minecraft:main_hand, cases: []}
+            """;
+        Files.writeString(pack.resolve("configuration/items.yml"), items);
         Files.writeString(pack.resolve("configuration/images.yml"), """
             images:
               testns:logo:
@@ -4948,12 +4949,32 @@ public final class MenuChecks {
                   - '\\ue112\\ue113'
               testns:cell:
                 ref: 'testns:sheet:1:0'
-            items:
-              testns:knife:
-                material: paper
             """);
         var catalog = ImageCatalog.scan(plugins.resolve("LumaMenu/images"));
         var ce = catalog.craftEngine();
+        var index = ce.items();
+        check(index.model("testns:knife").equals("testns:knife") && index.model("testns:ruby").equals("testns:red_gem")
+            && catalog.model("testns:ruby").equals("testns:red_gem") && catalog.model("minecraft:stone").equals("minecraft:stone"),
+            "CE items draw their item_model, else their ID; other values stay client models");
+        var gemSprite = index.sprite("testns:gem");
+        check(gemSprite != null && gemSprite.texture().equals("testns:item/gem") && gemSprite.actual() == 12
+            && gemSprite.color() == 0xFFFFFF && gemSprite.columns() == 1 && gemSprite.rows() == 1,
+            "a templated generated item is flat: its layer0 texture, advancing its visible width");
+        var rubySprite = index.sprite("testns:ruby");
+        check(rubySprite != null && rubySprite == index.sprite("testns:red_gem") && rubySprite.texture().equals("testns:item/gem")
+            && rubySprite.color() == 0xFF0000, "a handheld model chain is flat too; a constant tint colors it");
+        var sparkSprite = index.sprite("testns:spark");
+        check(sparkSprite != null && sparkSprite.width() == 16 && sparkSprite.height() == 16 && sparkSprite.rows() == 3,
+            "an animated texture draws its first frame");
+        check(index.sprite("testns:knife") == null && index.sprite("testns:cube") == null && index.sprite("testns:two") == null
+            && index.sprite("testns:moving") == null,
+            "items without a model, with elements, with two layers or selected by property are not flat");
+        Path codesFile = plugins.resolve("LumaMenu/" + ImageCatalog.CODES);
+        var codes = new java.util.Properties();
+        try (var reader = Files.newBufferedReader(codesFile)) { codes.load(reader); }
+        check(codes.stringPropertyNames().equals(Set.of("testns:item/gem", "testns:item/spark")),
+            "every flat item texture gets a font character, kept beside images/");
+        String gemCode = codes.getProperty("testns:item/gem");
         var logoGlyph = ce.glyph("craftengine:image/testns:logo");
         // Scale 10/8: drawn width 15, advance round(10*1.25)+1 = 14, so the line starts 1-7 = -6; top is 2+ascent.
         check(logoGlyph.font().equals("testns:icons") && logoGlyph.character().equals("\ue100")
@@ -4967,10 +4988,11 @@ public final class MenuChecks {
         check(ce.item("craftengine:item/testns:knife").equals("testns:knife"), "CE items use their ID as item model");
         rejects(() -> ce.item("craftengine:item/testns:none"), "unknown CE items are rejected");
         var knife = catalog.resolve("craftengine:testpack/item/knife.png");
-        check(knife.model().equals("lumamenu:image/ce/testns/item/knife") && knife.texture().equals("testns:item/knife")
-            && knife.width() == 16 && knife.height() == 32 && knife.file() == null,
-            "CE PNG paths are referenced in place like vanilla textures");
-        rejects(() -> catalog.resolve("craftengine:testpack/font/logo.png"), "CE PNGs outside the item atlas are rejected");
+        check(knife.glyph() && knife.model().isEmpty() && knife.texture().equals("testns:item/knife")
+            && knife.reference().equals("ce/testns/item/knife") && knife.width() == 16 && knife.height() == 32 && knife.file() != null,
+            "CE PNG paths are glyphs referencing the pack's texture in place");
+        check(catalog.resolve("craftengine:testpack/font/logo.png").glyph(), "any CE PNG, not only the item atlas, is a glyph");
+        rejects(() -> catalog.resolve("craftengine:testpack/item/huge.png"), "CE PNGs over 256 pixels are rejected");
         Files.writeString(layouts.resolve("ce.yml"), """
             format: 4
             id: ce
@@ -4983,12 +5005,18 @@ public final class MenuChecks {
                 elements:
                   knife: {image: 'craftengine:item/testns:knife', size: [20, 20], at: [100, 50]}
                   path: {image: 'craftengine:testpack/item/knife.png', size: [20, 20], at: [150, 50]}
+                  gem: {image: 'craftengine:item/testns:gem', size: [20, 20], at: [200, 50]}
+              flats:
+                elements:
+                  gem: {item: 'testns:gem', at: [100, 50], click: 'callback: gem'}
+                  red: {item: 'testns:ruby', size: [20, 10], dim: true, at: [150, 50]}
               models:
                 elements:
                   shelf: {item: 'minecraft:bookshelf', size: [8, 8], at: [50, 50], click: 'callback: shelf', hint: 主菜单}
                   big: {item: 'minecraft:stone', at: [120, 50]}
                   blade: {item: 'testns:knife', size: [20, 20], zoom: 2, at: [200, 50]}
                   old: {item: minecraft:chest, size: [12, 12], at: [300, 50]}
+                  held: {item: 'minecraft:paper', model: '{held}', size: [20, 20], at: [380, 50]}
             """);
         var pages = Layouts.load(layouts, catalog);
         var glyphs = pages.get("glyphs");
@@ -4997,24 +5025,38 @@ public final class MenuChecks {
             && Math.abs(logoVisual.width() - 30) < 1e-9 && Math.abs(logoVisual.height() - 20) < 1e-9 && logoVisual.color() == 0xFFFFFF,
             "CE font images become glyph visuals fitted into their box");
         check(!glyphs.lookDown(), "glyph-only pages are TextDisplays and stay level");
-        var items = pages.get("items");
-        check(items.lookDown() && items.visuals().stream().anyMatch(v -> v.kind().equals("item")
-                && v.itemModel().equals("testns:knife") && v.source().equals("minecraft:paper"))
-            && items.visuals().stream().anyMatch(v -> v.kind().equals("image")
-                && v.itemModel().equals("lumamenu:image/ce/testns/item/knife") && Math.abs(v.width() - 10) < 1e-9),
-            "CE items are ItemDisplays and CE PNG paths image models; such pages look down");
-        var models = pages.get("models");
-        java.util.function.Function<String, Layouts.Visual> model = id -> models.visuals().stream()
+        var itemPage = pages.get("items");
+        java.util.function.BiFunction<Layouts.Page, String, Layouts.Visual> find = (pg, id) -> pg.visuals().stream()
             .filter(v -> v.id().equals(id)).findFirst().orElseThrow();
+        check(itemPage.lookDown() && find.apply(itemPage, "knife").kind().equals("item")
+                && find.apply(itemPage, "knife").itemModel().equals("testns:knife") && find.apply(itemPage, "knife").source().equals("minecraft:paper")
+                && find.apply(itemPage, "path").kind().equals("glyph") && find.apply(itemPage, "path").itemModel().equals("ce/testns/item/knife")
+                && Math.abs(find.apply(itemPage, "path").width() - 10) < 1e-9
+                && find.apply(itemPage, "gem").kind().equals("glyph") && find.apply(itemPage, "gem").itemModel().equals("ce/testns/item/gem"),
+            "CE PNG paths and flat CE items are glyphs; other CE items stay ItemDisplays, so that page looks down");
+        var flats = pages.get("flats");
+        var gemVisual = find.apply(flats, "gem");
+        var redVisual = find.apply(flats, "red");
+        check(gemVisual.kind().equals("glyph") && gemVisual.content().equals(catalog.sprite("testns:gem").characters())
+                && gemVisual.width() == 32 && gemVisual.height() == 32 && gemVisual.color() == 0xFFFFFF
+                && flats.controls().stream().anyMatch(c -> c.id().equals("gem") && c.box().width() == 32),
+            "a flat CE item is drawn as its texture's glyph, `size` units square (default 32) with its click area");
+        check(redVisual.kind().equals("glyph") && redVisual.color() == 0xFF0000 && redVisual.dim()
+                && redVisual.width() == 10 && redVisual.height() == 10 && !flats.lookDown(),
+            "a tinted flat item keeps its tint and dim, fits its box, and a page of them stays level");
+        var modelPage = pages.get("models");
+        java.util.function.Function<String, Layouts.Visual> model = id -> find.apply(modelPage, id);
         check(model.apply("shelf").kind().equals("item") && model.apply("shelf").source().equals("minecraft:bookshelf")
                 && model.apply("shelf").width() == 8 && model.apply("shelf").height() == 8 && model.apply("shelf").inventoryPose()
-                && models.controls().stream().anyMatch(c -> c.id().equals("shelf") && c.box().width() == 8 && c.box().height() == 8)
+                && modelPage.controls().stream().anyMatch(c -> c.id().equals("shelf") && c.box().width() == 8 && c.box().height() == 8)
                 && model.apply("big").width() == 32,
-            "CraftEngine items are inventory-pose items `size` units square (default 32) with their click area");
+            "vanilla items are inventory-pose items `size` units square (default 32) with their click area");
         check(model.apply("blade").source().equals("minecraft:paper") && model.apply("blade").itemModel().equals("testns:knife")
                 && model.apply("blade").width() == 40 && model.apply("old").source().equals("minecraft:chest")
                 && model.apply("old").width() == 12,
             "other namespaces are CraftEngine items; bare names are vanilla items");
+        check(model.apply("held").kind().equals("item") && DisplayRenderer.twinned(model.apply("held")),
+            "a variable item compiles as an item with a glyph twin for flat values");
         rejects(() -> Layouts.parse("bad", yamlOf("format: 4\nid: bad\npages:\n  bad:\n    elements: {m: {item: 'testns:knife', color: '#FF0000'}}"), catalog),
             "CraftEngine items take no color");
         rejects(() -> Layouts.parse("bad", yamlOf("format: 4\nid: bad\npages:\n  bad:\n    elements: {m: {item: 'testns:Bad Name'}}"), catalog),
@@ -5024,21 +5066,65 @@ public final class MenuChecks {
         Client client = new Client();
         List<PacketWrapper<?>> sent = new ArrayList<>();
         var renderer = displays((p, packet) -> { serialize(packet); sent.add(packet); });
+        renderer.images(catalog);
         var prepared = DisplayRenderer.prepare(glyphs, MAPPING);
         renderer.show(client.player, prepared, Map.of());
         var spawns = sent.stream().filter(WrapperPlayServerSpawnEntity.class::isInstance)
             .map(WrapperPlayServerSpawnEntity.class::cast).toList();
         var metadata = sent.stream().filter(WrapperPlayServerEntityMetadata.class::isInstance)
             .map(WrapperPlayServerEntityMetadata.class::cast).toList();
-        int index = 0;
-        while (!prepared.get(index).visual().id().equals("logo")) index++;
-        check(spawns.get(index).getEntityType() == EntityTypes.TEXT_DISPLAY, "CE glyphs are TextDisplays");
-        var text = (Component) value(metadata.get(index).getEntityMetadata(), 23);
+        int logoIndex = 0;
+        while (!prepared.get(logoIndex).visual().id().equals("logo")) logoIndex++;
+        check(spawns.get(logoIndex).getEntityType() == EntityTypes.TEXT_DISPLAY, "CE glyphs are TextDisplays");
+        var text = (Component) value(metadata.get(logoIndex).getEntityMetadata(), 23);
         check(text instanceof TextComponent t && t.content().equals("\ue100")
-            && text.font().asString().equals("testns:icons") && value(metadata.get(index).getEntityMetadata(), 25).equals(0),
+            && text.font().asString().equals("testns:icons") && value(metadata.get(logoIndex).getEntityMetadata(), 25).equals(0),
             "glyph text uses the CE font and no background");
         renderer.close(client.player);
-        // Grid icons are item displays only; a CE glyph entry fails at reload.
+
+        // A variable item switches entity type with its value: the same entity ID is respawned.
+        sent.clear();
+        var modelPrepared = DisplayRenderer.prepare(modelPage, MAPPING);
+        int held = 0;
+        while (!modelPrepared.get(held).visual().id().equals("held")) held++;
+        check(modelPrepared.get(held).icon() != null && Math.abs(modelPrepared.get(held).icon().depth() - modelPrepared.get(held).depth()) < 1e-9,
+            "the twin glyph shares the item's depth slot");
+        renderer.show(client.player, modelPrepared, Map.of("held", "testns:gem"));
+        var heldSpawn = sent.stream().filter(WrapperPlayServerSpawnEntity.class::isInstance)
+            .map(WrapperPlayServerSpawnEntity.class::cast).toList().get(held);
+        int heldId = heldSpawn.getEntityId();
+        var heldData = sent.stream().filter(WrapperPlayServerEntityMetadata.class::isInstance)
+            .map(WrapperPlayServerEntityMetadata.class::cast).toList().get(held).getEntityMetadata();
+        check(heldSpawn.getEntityType() == EntityTypes.TEXT_DISPLAY
+                && PlainTextComponentSerializer.plainText().serialize((Component) value(heldData, 23))
+                    .equals(catalog.sprite("testns:gem").characters()),
+            "a variable item naming a flat CE item shows its glyph");
+        sent.clear();
+        renderer.updateText(client.player, Map.of("held", "minecraft:stone"));
+        check(sent.size() == 4 && sent.get(0) instanceof WrapperPlayServerDestroyEntities destroy
+                && Arrays.equals(destroy.getEntityIds(), new int[]{heldId})
+                && sent.get(1) instanceof WrapperPlayServerSpawnEntity respawn && respawn.getEntityId() == heldId
+                && respawn.getEntityType() == EntityTypes.ITEM_DISPLAY
+                && model(stack((WrapperPlayServerEntityMetadata) sent.get(2))).equals("minecraft:stone")
+                && sent.get(3) instanceof WrapperPlayServerSetPassengers mount
+                && Arrays.stream(mount.getPassengers()).anyMatch(id -> id == heldId),
+            "a value drawn as an item respawns the same ID as an ItemDisplay and mounts it again");
+        sent.clear();
+        renderer.updateText(client.player, Map.of("held", "testns:knife"));
+        check(sent.size() == 1 && model(stack((WrapperPlayServerEntityMetadata) sent.getFirst())).equals("testns:knife"),
+            "a CE item ID that is not flat stays an item, drawing its client model");
+        sent.clear();
+        renderer.updateText(client.player, Map.of("held", "testns:ruby"));
+        var back = sent.stream().filter(WrapperPlayServerSpawnEntity.class::isInstance)
+            .map(WrapperPlayServerSpawnEntity.class::cast).findFirst().orElseThrow();
+        var backData = sent.stream().filter(WrapperPlayServerEntityMetadata.class::isInstance)
+            .map(WrapperPlayServerEntityMetadata.class::cast).findFirst().orElseThrow().getEntityMetadata();
+        check(back.getEntityId() == heldId && back.getEntityType() == EntityTypes.TEXT_DISPLAY
+                && ((Component) value(backData, 23)).color().value() == 0xFF0000,
+            "switching back to a flat item respawns a TextDisplay with the item's tint");
+        renderer.close(client.player);
+
+        // Grid entry pictures and backgrounds from CE textures are glyphs; a vanilla entry keeps an item display.
         Path gridLayouts = Files.createTempDirectory(root, "cegrid-");
         Files.writeString(gridLayouts.resolve("cegrid.yml"), """
             format: 4
@@ -5054,11 +5140,49 @@ public final class MenuChecks {
             """);
         rejects(() -> Layouts.load(gridLayouts, catalog), "grid entries reject CE font glyph icons");
         Files.writeString(gridLayouts.resolve("cegrid.yml"), Files.readString(gridLayouts.resolve("cegrid.yml"))
-            .replace("image: 'craftengine:image/testns:logo'", "model: 'minecraft:chest'"));
+            .replace("image: 'craftengine:image/testns:logo'", "image: 'craftengine:testpack/item/knife.png'"));
         var gridPage = Layouts.load(gridLayouts, catalog).get("cegrid");
-        check(gridPage.visuals().stream().noneMatch(v -> v.kind().equals("glyph"))
-                && gridPage.visuals().stream().anyMatch(v -> v.id().equals("g/0/item")),
-            "grid icons compile to item displays without glyph displays");
+        check(find.apply(gridPage, "g/0/image").kind().equals("glyph") && find.apply(gridPage, "g/0/base").kind().equals("glyph")
+                && find.apply(gridPage, "g/0/item").kind().equals("item"),
+            "grid pictures and backgrounds from CE textures are glyphs; item icons stay items with a twin");
+        Files.writeString(gridLayouts.resolve("cegrid.yml"), Files.readString(gridLayouts.resolve("cegrid.yml"))
+            .replace("image: 'craftengine:testpack/item/knife.png'", "image: 'minecraft:item/apple'"));
+        check(find.apply(Layouts.load(gridLayouts, catalog).get("cegrid"), "g/0/image").kind().equals("image"),
+            "a grid naming a vanilla texture keeps an image display for its pictures");
+
+        Path zip = MenuResources.export(plugins.resolve("export"), true, catalog, Set.of());
+        try (ZipFile archive = new ZipFile(zip.toFile())) {
+            var providers = JsonParser.parseString(new String(archive.getInputStream(archive.getEntry("assets/lumamenu/font/images.json"))
+                .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("providers");
+            Map<String, JsonObject> byFile = new HashMap<>();
+            for (var element : providers) if (element.getAsJsonObject().has("file"))
+                byFile.put(element.getAsJsonObject().get("file").getAsString(), element.getAsJsonObject());
+            var gem = byFile.get("testns:item/gem.png");
+            var spark = byFile.get("testns:item/spark.png");
+            String gemChar = Character.toString(Integer.parseInt(gemCode, 16));
+            check(gem != null && gem.get("height").getAsInt() == 32 && gem.get("ascent").getAsInt() == 14
+                    && gem.getAsJsonArray("chars").get(0).getAsString().equals(gemChar)
+                    && archive.getEntry("assets/testns/textures/item/gem.png") == null,
+                "a flat item's texture is referenced in place, twice its size, on its listed character");
+            check(spark != null && spark.getAsJsonArray("chars").size() == 3
+                    && spark.getAsJsonArray("chars").get(1).getAsString().equals("\0"),
+                "an animated texture is a grid of frames whose first one carries the character");
+            int completion = providers.get(0).getAsJsonObject().getAsJsonObject("advances")
+                .get(Character.toString(catalog.sprite("testns:gem").characters().codePointAt(2))).getAsInt();
+            check(2 * 12 + 1 + completion == 2 * 16 + 2, "a flat texture's space completes its line to 2 * width + 2");
+        }
+        // Append-only: a new flat item gets a new character; listed textures keep theirs.
+        Files.writeString(pack.resolve("configuration/items.yml"), items
+            + "  testns:amber:\n    template: testns:flat\n    arguments: {name: amber}\n");
+        ImageIO.write(image(16, 16, 0xFFFFA000), "png", itemTextures.resolve("amber.png").toFile());
+        ImageCatalog.scan(plugins.resolve("LumaMenu/images"));
+        var after = new java.util.Properties();
+        try (var reader = Files.newBufferedReader(codesFile)) { after.load(reader); }
+        check(after.getProperty("testns:item/gem").equals(gemCode) && after.getProperty("testns:item/amber") != null
+                && !after.getProperty("testns:item/amber").equals(gemCode)
+                && !after.getProperty("testns:item/amber").equals(after.getProperty("testns:item/spark")),
+            "item-glyphs.properties is append-only: old textures keep their character, new ones take a free one");
+
         // Native replay: the real 26.3 bitmap provider and TextDisplay renderer must draw the glyph on its rectangle.
         Path evidence = Path.of("build/native-evidence/glyph");
         Files.createDirectories(evidence.resolve("assets/testns/textures/font"));

@@ -82,11 +82,15 @@ final class DisplayRenderer {
     private final Map<UUID, Riding> riding = new ConcurrentHashMap<>();
     record Riding(int vehicle, int[] passengers) {}
 
-    /** Every layout-to-camera calculation in this record happens at reload/calibration, never open. */
+    /**
+     * Every layout-to-camera calculation in this record happens at reload/calibration, never open. {@code icon}: for a
+     * variable item or image, the same box drawn as a variable glyph ({@link #twin}), shown instead while the value
+     * names a picture drawn by a TextDisplay (see {@link #choose}); null otherwise.
+     */
     record Prepared(Layouts.Visual visual, double depth, double side, double up,
                     float sx, float sy, float sz, float tx, float ty, float tz,
                     float qx, float qy, float qz, float qw, int lineWidth, double halfDepth,
-                    float rqx, float rqy, float rqz, float rqw) {
+                    float rqx, float rqy, float rqz, float rqw, Prepared icon) {
         Prepared {
             Objects.requireNonNull(visual);
             for (double value : new double[]{depth, side, up, sx, sy, sz, tx, ty, tz, qx, qy, qz, qw,
@@ -99,6 +103,13 @@ final class DisplayRenderer {
         }
         Prepared(Layouts.Visual visual, double depth, double side, double up,
                  float sx, float sy, float sz, float tx, float ty, float tz,
+                 float qx, float qy, float qz, float qw, int lineWidth, double halfDepth,
+                 float rqx, float rqy, float rqz, float rqw) {
+            this(visual, depth, side, up, sx, sy, sz, tx, ty, tz, qx, qy, qz, qw, lineWidth, halfDepth,
+                rqx, rqy, rqz, rqw, null);
+        }
+        Prepared(Layouts.Visual visual, double depth, double side, double up,
+                 float sx, float sy, float sz, float tx, float ty, float tz,
                  float qx, float qy, float qz, float qw, int lineWidth, double halfDepth) {
             this(visual, depth, side, up, sx, sy, sz, tx, ty, tz, qx, qy, qz, qw, lineWidth, halfDepth,
                 0, 0, 0, 1);
@@ -107,8 +118,33 @@ final class DisplayRenderer {
             return new Prepared(visual, depth * scale, side * scale, up * scale,
                 (float) (sx * scale), (float) (sy * scale), (float) (sz * scale),
                 (float) (tx * scale), (float) (ty * scale), (float) (tz * scale),
-                qx, qy, qz, qw, lineWidth, halfDepth * scale, rqx, rqy, rqz, rqw);
+                qx, qy, qz, qw, lineWidth, halfDepth * scale, rqx, rqy, rqz, rqw,
+                icon == null ? null : icon.scaled(scale));
         }
+        Prepared withIcon(Prepared next) {
+            return new Prepared(visual, depth, side, up, sx, sy, sz, tx, ty, tz, qx, qy, qz, qw, lineWidth, halfDepth,
+                rqx, rqy, rqz, rqw, next);
+        }
+    }
+
+    /** Marks a {@link #twin}'s source: an item model, or an image source. */
+    static final String TWIN_ITEM = "#item", TWIN_IMAGE = "#image";
+
+    /**
+     * Variable images, and variable items without a profile or tints: their value may name a picture drawn by a
+     * TextDisplay instead.
+     */
+    static boolean twinned(Layouts.Visual v) {
+        return dynamicItem(v) && v.content().isEmpty() && v.colorSource().isEmpty() || dynamicImage(v);
+    }
+
+    /** The variable glyph drawn in a {@link #twinned} visual's box when its value names such a picture. */
+    static Layouts.Visual twin(Layouts.Visual v) {
+        boolean item = dynamicItem(v);
+        return new Layouts.Visual(v.id(), "glyph", v.x(), v.y(), v.z(), v.width(), v.height(), v.size(),
+            item ? 0xFFFFFF : v.color(), ImageCatalog.UNIT.character(), item ? v.itemModel() : v.source(),
+            item ? TWIN_ITEM : TWIN_IMAGE, 0, 0, 0, 1, 1, 1, v.transforms(), null, ImageCatalog.UNIT, v.visibleIf(),
+            false, item ? "" : v.colorSource(), "", v.dim());
     }
 
     static List<Prepared> prepare(Layouts.Page page, Calibration.Mapping mapping) {
@@ -135,24 +171,39 @@ final class DisplayRenderer {
                 half = Math.abs(x.z) + Math.abs(y.z) + Math.abs(z.z);
                 if (v.transforms().isEmpty() && half >= .9) throw new IllegalArgumentException(Messages.tr("display-renderer.010", page.id(), v.id()));
             }
+            double start = cursor;
+            Prepared p;
             if (!v.transforms().isEmpty()) {
-                Prepared p = affine(v, mapping, nx, ny, nz, cursor, page.id());
+                p = affine(v, mapping, nx, ny, nz, cursor, page.id());
                 cursor = p.depth - p.halfDepth - .002 * p.depth;
-                raw.add(p);
-                continue;
+            } else {
+                double depth = cursor / (1 + half + .002);
+                cursor = depth * (1 - half - .002);
+                p = flatAt(v, mapping, nx, ny, nz, depth, rotation, half);
             }
-            double depth = cursor / (1 + half + .002);
-            cursor = depth * (1 - half - .002);
-            float sx = (float) (nx * depth), sy = (float) (ny * depth), sz = (float) (nz * depth);
-            var center = Transforms.center(v);
-            float tx = -center.x * sx, ty = -center.y * sy, tz = 0;
-            var plane = mapping.cameraPlane(new Calibration.Point(v.x(), v.y()));
-            raw.add(new Prepared(v, depth, depth * plane.x(), -depth * plane.y(),
-                sx, sy, sz, tx, ty, tz, rotation.x, rotation.y, rotation.z, rotation.w,
-                8192, depth * half));
+            if (twinned(v)) {
+                // The twin shares the item's depth slot, so swapping one for the other keeps every layer in place.
+                var twin = twin(v);
+                double[] n = flatScale(twin, mapping);
+                Prepared glyph = twin.transforms().isEmpty()
+                    ? flatAt(twin, mapping, n[0], n[1], n[2], start / 1.002, new Quaternionf(), 0)
+                    : affine(twin, mapping, n[0], n[1], n[2], start, page.id());
+                p = p.withIcon(glyph.scaled(p.depth / glyph.depth));
+            }
+            raw.add(p);
         }
         double scale = NEAR_CLEARANCE / cursor;
         return raw.stream().map(v -> v.scaled(scale)).toList();
+    }
+
+    private static Prepared flatAt(Layouts.Visual v, Calibration.Mapping mapping, double nx, double ny, double nz,
+                                   double depth, Quaternionf rotation, double half) {
+        float sx = (float) (nx * depth), sy = (float) (ny * depth), sz = (float) (nz * depth);
+        var center = Transforms.center(v);
+        float tx = -center.x * sx, ty = -center.y * sy, tz = 0;
+        var plane = mapping.cameraPlane(new Calibration.Point(v.x(), v.y()));
+        return new Prepared(v, depth, depth * plane.x(), -depth * plane.y(),
+            sx, sy, sz, tx, ty, tz, rotation.x, rotation.y, rotation.z, rotation.w, 8192, depth * half);
     }
 
     static Prepared prepareHit(Layouts.Visual v, Calibration.Mapping mapping) {
@@ -180,8 +231,9 @@ final class DisplayRenderer {
         double cursor = 1;
         for (Prepared original : authored) {
             Prepared p = original.scaled(1 / original.depth);
-            if (model(p.visual)) p = ModelFit.fit(flatten(p), mapping, RenderMode.COMPATIBLE);
-            else if (tiltedImage(p)) p = flatten(p);
+            Prepared icon = p.icon;
+            if (model(p.visual)) p = ModelFit.fit(flatten(p), mapping, RenderMode.COMPATIBLE).withIcon(icon);
+            else if (tiltedImage(p)) p = flatten(p).withIcon(icon);
             if (p.halfDepth >= .9)
                 throw new IllegalArgumentException(Messages.tr("display-renderer.009", p.visual.id()));
             double depth = cursor / (1 + p.halfDepth + .002);
@@ -269,7 +321,7 @@ final class DisplayRenderer {
             cursor = depth + half + .002;
             if (cursor >= 63)
                 throw new IllegalArgumentException(Messages.tr("display-renderer.008", p.visual.id()));
-            result.set(i, orthographic(p, depth));
+            result.set(i, orthographic(p, depth).withIcon(original.icon == null ? null : orthographic(original.icon, depth)));
         }
         return List.copyOf(result);
     }
@@ -363,7 +415,7 @@ final class DisplayRenderer {
         return v.kind().equals("text") || v.kind().equals("plane") || v.kind().equals("glyph");
     }
     static boolean dynamicImage(Layouts.Visual v) { return v.kind().equals("image") && !v.source().isEmpty(); }
-    /** An {@code image-render: glyph} image whose source is a variable: a catalog glyph chosen when shown. */
+    /** A glyph whose picture a variable names (a variable image, or a variable item's or image's twin). */
     static boolean dynamicGlyph(Layouts.Visual v) { return v.kind().equals("glyph") && !v.source().isEmpty(); }
     /** Grid icons: an item model named by a variable. */
     static boolean dynamicItem(Layouts.Visual v) { return v.kind().equals("item") && v.itemModel().contains("{"); }
@@ -621,8 +673,9 @@ final class DisplayRenderer {
                 : view.overlay ? new org.joml.Vector3d() : Camera.of(look).offset(pose.riderAboveEye());
             List<List<EntityData<?>>> target = new ArrayList<>(prepared.size());
             for (int i = 0; i < prepared.size(); i++) {
-                Prepared p = prepared.get(i);
-                view.types[i] = textDisplay(p.visual) ? EntityTypes.TEXT_DISPLAY : EntityTypes.ITEM_DISPLAY;
+                Prepared p = choose(prepared.get(i), variables);
+                view.prepared.set(i, p);
+                view.types[i] = type(p.visual);
                 List<EntityData<?>> data = metadata(p, variables, mode, view.anchor, images);
                 if (hidden.contains(i)) {
                     view.hidden[i] = true;
@@ -848,6 +901,12 @@ final class DisplayRenderer {
         if (view.anim != null) view.anim.variables = variables;
         for (int i = 0; i < view.prepared.size(); i++) {
             Prepared p = view.prepared.get(i);
+            Prepared next = choose(view.base.get(i), variables);
+            if (!next.visual.kind().equals(p.visual.kind())) {
+                respawn(view, i, next, variables, hidden.contains(i));
+                continue;
+            }
+            if (next != p) view.prepared.set(i, p = next);
             if (hidden.contains(i)) {
                 if (!view.hidden[i]) update(view, i, empty(p.visual));
                 view.hidden[i] = true;
@@ -904,21 +963,83 @@ final class DisplayRenderer {
         View view = views.get(player.getUniqueId());
         if (view == null || view.player != player) return;
         if (prepared.size() != view.prepared.size()) throw new IllegalArgumentException(Messages.tr("display-renderer.003"));
-        if (view.pending) { view.prepared = prepared; refresh(player, variables, hidden); return; }
-        if (prepared != view.prepared) {
+        if (view.pending) {
+            view.base = prepared;
+            for (int i = 0; i < prepared.size(); i++) view.prepared.set(i, prepared.get(i));
+            refresh(player, variables, hidden);
+            return;
+        }
+        if (prepared != view.base) {
             for (int i = 0; i < prepared.size(); i++) {
-                Prepared next = prepared.get(i);
-                if (next.equals(view.prepared.get(i))) continue;
-                if (!next.visual.id().equals(view.prepared.get(i).visual.id()))
+                Prepared next = choose(prepared.get(i), variables), shown = view.prepared.get(i);
+                if (next.equals(shown)) continue;
+                if (!next.visual.id().equals(shown.visual.id()))
                     throw new IllegalArgumentException(Messages.tr("display-renderer.002"));
-                if (!view.hidden[i] && !hidden.contains(i)) {
-                    update(view, i, metadata(next, variables, view.mode, view.anchor, images));
-                    view.texts[i] = changing(next.visual, variables);
+                if (next.visual.kind().equals(shown.visual.kind())) {
+                    view.prepared.set(i, next);
+                    if (!view.hidden[i] && !hidden.contains(i)) {
+                        update(view, i, metadata(next, variables, view.mode, view.anchor, images));
+                        view.texts[i] = changing(next.visual, variables);
+                    }
                 }
             }
-            view.prepared = prepared;
+            view.base = prepared;
         }
         refresh(player, variables, hidden);
+    }
+
+    static EntityType type(Layouts.Visual v) { return textDisplay(v) ? EntityTypes.TEXT_DISPLAY : EntityTypes.ITEM_DISPLAY; }
+
+    /**
+     * What {@code p} shows now: the glyph twin of a variable item or image while its value names a picture drawn by a
+     * TextDisplay (a flat CraftEngine item, a catalog PNG, a CraftEngine texture), the item or flat model otherwise.
+     */
+    Prepared choose(Prepared p, UnaryOperator<String> variables) {
+        if (p.icon == null) return p;
+        return picture(p.icon.visual, variables) != null ? p.icon : p;
+    }
+
+    /** The picture a variable glyph draws now; null when its value names none it can centre. */
+    private static ImageCatalog.Image picture(Layouts.Visual twin, UnaryOperator<String> variables, ImageCatalog catalog) {
+        String value = variables.apply(twin.source());
+        ImageCatalog.Image picture = twin.itemModel().equals(TWIN_ITEM) ? catalog.sprite(value) : catalog.find(value);
+        return picture != null && picture.glyph() && picture.centred() ? picture : null;
+    }
+    private ImageCatalog.Image picture(Layouts.Visual twin, UnaryOperator<String> variables) {
+        return picture(twin, variables, images);
+    }
+
+    /**
+     * Display {@code i} now needs the other entity type (a variable icon switched between an item and a glyph): the
+     * same entity ID is respawned as {@code next}, mounted again with the rest and handed to the running animation.
+     */
+    private void respawn(View view, int i, Prepared next, UnaryOperator<String> variables, boolean hide) {
+        view.prepared.set(i, next);
+        if (view.pending) return;
+        Player player = view.player;
+        int id = view.ids[i];
+        var data = metadata(next, variables, view.mode, view.anchor, images);
+        view.hidden[i] = hide;
+        if (hide) {
+            var blank = empty(next.visual);
+            data.removeIf(d -> blank.stream().anyMatch(e -> e.getIndex() == d.getIndex()));
+            data.addAll(blank);
+            view.texts[i] = null;
+        } else {
+            view.texts[i] = changing(next.visual, variables);
+            if (view.anim != null) data = view.anim.initial(i, data);
+        }
+        view.types[i] = type(next.visual);
+        send(player, new WrapperPlayServerDestroyEntities(id));
+        boolean onCamera = view.shot != null && !view.overlay;
+        var eye = player.getEyeLocation();
+        var spawn = onCamera ? new Location(view.shot.end.x, view.shot.end.y + view.shot.camBody.height, view.shot.end.z, 0, 0)
+            : new Location(eye.getX(), eye.getY() + view.body.riderAboveEye(), eye.getZ(), 0, 0);
+        send(player, new WrapperPlayServerSpawnEntity(id, UUID.randomUUID(), view.types[i], spawn, 0, 0, new Vector3d(0, 0, 0)));
+        merge(view.state[i] = new LinkedHashMap<>(), data);
+        send(player, new WrapperPlayServerEntityMetadata(id, data));
+        if (onCamera) send(player, new WrapperPlayServerSetPassengers(view.shot.camera, riders(view.shot, view.ids)));
+        else send(player, new WrapperPlayServerSetPassengers(player.getEntityId(), compose(realPassengers(player), view.mounted())));
     }
 
     void close(Player player) { closeLater(player, null); }
@@ -1121,9 +1242,10 @@ final class DisplayRenderer {
         var eye = player.getEyeLocation();
         var spawn = new Location(eye.getX(), eye.getY() + view.body.riderAboveEye(), eye.getZ(), 0, 0);
         for (int i = 0; i < view.prepared.size(); i++) {
-            Prepared p = view.prepared.get(i);
+            Prepared p = choose(view.base.get(i), variables);
+            view.prepared.set(i, p);
             int id = view.ids[i];
-            view.types[i] = textDisplay(p.visual) ? EntityTypes.TEXT_DISPLAY : EntityTypes.ITEM_DISPLAY;
+            view.types[i] = type(p.visual);
             var data = metadata(p, variables, view.mode, view.anchor, images);
             if (view.hiddenSet.contains(i)) {
                 view.hidden[i] = true;
@@ -1298,9 +1420,10 @@ final class DisplayRenderer {
         var variables = view.variables;
         var hidden = view.hiddenSet;
         for (int i = 0; i < view.prepared.size(); i++) {
-            Prepared p = view.prepared.get(i);
+            Prepared p = choose(view.base.get(i), variables);
+            view.prepared.set(i, p);
             int id = view.ids[i];
-            EntityType type = textDisplay(p.visual) ? EntityTypes.TEXT_DISPLAY : EntityTypes.ITEM_DISPLAY;
+            EntityType type = type(p.visual);
             send(player, new WrapperPlayServerSpawnEntity(id, UUID.randomUUID(), type, spawn, 0, 0, new Vector3d(0, 0, 0)));
             var data = metadata(p, variables, view.mode, view.anchor, images);
             if (hidden.contains(i)) {
@@ -1762,7 +1885,7 @@ final class DisplayRenderer {
         float scale = mode == RenderMode.ENHANCED ? MENU_GAIN : 1;
         var v = p.visual;
         var image = catalog.find(variables.apply(v.source()));
-        if (image == null) return new Dynamic(new Vector3f(p.sx * scale, p.sy * scale, p.sz * scale), ItemStack.EMPTY);
+        if (image == null || image.glyph()) return new Dynamic(new Vector3f(p.sx * scale, p.sy * scale, p.sz * scale), ItemStack.EMPTY);
         double fx = 1, fy = 1;
         if (v.width() / v.height() > image.aspect()) fx = v.height() * image.aspect() / v.width();
         else fy = v.width() / image.aspect() / v.height();
@@ -1777,8 +1900,8 @@ final class DisplayRenderer {
     static DynamicGlyph glyph(Prepared p, UnaryOperator<String> variables, RenderMode mode, ImageCatalog catalog) {
         float scale = mode == RenderMode.ENHANCED ? MENU_GAIN : 1;
         var v = p.visual;
-        var image = catalog.find(variables.apply(v.source()));
-        if (image == null || image.code() == 0)
+        var image = picture(v, variables, catalog);
+        if (image == null)
             return new DynamicGlyph(new Vector3f(p.sx * scale, p.sy * scale, p.sz * scale), Component.empty());
         double fx = 1, fy = 1;
         if (v.width() / v.height() > image.aspect()) fx = v.height() * image.aspect() / v.width();
@@ -1786,9 +1909,9 @@ final class DisplayRenderer {
         var unit = ImageCatalog.UNIT;
         fx *= (unit.right() - unit.left()) / (2.0 * image.width());
         fy *= (unit.top() - unit.bottom()) / (2.0 * image.height());
+        int color = v.itemModel().equals(TWIN_ITEM) ? image.color() : color(v, variables);
         return new DynamicGlyph(new Vector3f((float) (p.sx * fx) * scale, (float) (p.sy * fy) * scale, p.sz * scale),
-            Component.text(ImageCatalog.characters(image)).font(ImageCatalog.FONT)
-                .color(TextColor.color(color(v, variables))));
+            Component.text(image.characters()).font(ImageCatalog.FONT).color(TextColor.color(color)));
     }
     static ItemStack planeStack(String model, int color) {
         return ItemStack.builder().type(ItemTypes.PAPER).amount(1)
@@ -1852,7 +1975,7 @@ final class DisplayRenderer {
                 if (dynamic != null) item = dynamic.stack();
                 else if (v.kind().equals("image")) item = planeStack(v.itemModel(), color(v, variables));
                 else if (dynamicItem(v)) {
-                    String model = variables.apply(v.itemModel());
+                    String model = catalog.model(variables.apply(v.itemModel()));
                     item = !model.matches("[a-z0-9_.-]+:[a-z0-9/._-]+") ? ItemStack.EMPTY
                         : ItemStack.builder().type(ItemTypes.PAPER).amount(1)
                         .component(ComponentTypes.ITEM_MODEL, new ItemModel(new ResourceLocation(model))).build();
@@ -1891,7 +2014,9 @@ final class DisplayRenderer {
     static final class View {
         final Player player;
         /** Replaced in place by {@link #move}: same visuals in the same order, possibly at new positions. */
-        List<Prepared> prepared;
+        List<Prepared> base;
+        /** What each display shows now: {@link #base}, or a twinned visual's glyph (see {@link #choose}). */
+        final List<Prepared> prepared;
         final int[] ids;
         final String[] texts;
         final EntityType[] types;
@@ -1926,7 +2051,8 @@ final class DisplayRenderer {
         @SuppressWarnings("unchecked")
         View(Player player, List<Prepared> prepared, RenderMode mode, boolean overlay, View rig) {
             this.player = player;
-            this.prepared = prepared;
+            this.base = prepared;
+            this.prepared = new ArrayList<>(prepared);
             this.mode = mode;
             this.overlay = overlay;
             foot = rig != null ? rig.foot : IDS.decrementAndGet();

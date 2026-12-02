@@ -181,8 +181,6 @@ final class EditorBridge implements LumaMenuEditing {
     }
 
     private JsonObject json(Layouts.Page page, YamlConfiguration root, ImageCatalog images, Preview preview, String theme) {
-        Map<String, String> imageReferences = new HashMap<>();
-        for (var image : images.all()) imageReferences.put(image.model(), "images/" + image.source());
         JsonObject result = new JsonObject();
         result.addProperty("id", page.id());
         result.addProperty("title", preview.expand(page.title()));
@@ -207,7 +205,7 @@ final class EditorBridge implements LumaMenuEditing {
 
         ConfigurationSection elements = elements(root, Themes.base(page.id()));
         JsonArray visuals = new JsonArray();
-        for (Layouts.Visual v : page.visuals()) visuals.add(visual(v, preview, images, imageReferences, elements));
+        for (Layouts.Visual v : page.visuals()) visuals.add(visual(v, preview, images, elements));
         result.add("visuals", visuals);
 
         JsonArray controls = new JsonArray();
@@ -256,8 +254,7 @@ final class EditorBridge implements LumaMenuEditing {
         return result;
     }
 
-    private JsonObject visual(Layouts.Visual v, Preview preview, ImageCatalog images, Map<String, String> imageReferences,
-                              ConfigurationSection elements) {
+    private JsonObject visual(Layouts.Visual v, Preview preview, ImageCatalog images, ConfigurationSection elements) {
         JsonObject o = new JsonObject();
         o.addProperty("id", v.id());
         o.addProperty("kind", v.kind());
@@ -282,24 +279,40 @@ final class EditorBridge implements LumaMenuEditing {
         }
         switch (v.kind()) {
             case "text" -> o.add("text", text(preview.expand(v.content()), color, v.text()));
-            case "image" -> {
-                String reference;
+            case "image", "glyph" -> {
+                String reference = null;
                 if (!v.source().isEmpty()) {
+                    // A variable picture (or a variable image's glyph) shows what the preview value names.
                     var found = images.find(preview.expand(v.source()));
-                    reference = found == null ? null : reference(found.model(), imageReferences);
-                    if (found != null) o.addProperty("aspect", found.aspect());
-                } else reference = reference(v.itemModel(), imageReferences);
+                    if (found != null) {
+                        reference = found.glyph() ? found.reference() : reference(found.model());
+                        o.addProperty("aspect", found.aspect());
+                        if (found.glyph()) o.addProperty("kind", "glyph");
+                    }
+                } else if (v.kind().equals("image")) reference = reference(v.itemModel());
+                else if (!v.itemModel().isEmpty()) reference = v.itemModel();
+                else {
+                    ConfigurationSection node = node(elements, v.id());
+                    String source = node == null ? "" : node.getString("image", "");
+                    if (CraftEngineImages.glyphSource(source)) reference = "glyph/" + source;
+                }
                 if (reference != null) o.addProperty("texture", reference);
                 o.addProperty("dynamic", !v.source().isEmpty());
-            }
-            case "glyph" -> {
-                ConfigurationSection node = node(elements, v.id());
-                String source = node == null ? "" : node.getString("image", "");
-                if (CraftEngineImages.glyphSource(source)) o.addProperty("texture", "glyph/" + source);
-                o.addProperty("left", v.glyph().left());
-                o.addProperty("right", v.glyph().right());
+                if (v.glyph() != null) {
+                    o.addProperty("left", v.glyph().left());
+                    o.addProperty("right", v.glyph().right());
+                }
             }
             case "item", "block" -> {
+                // A variable item naming a flat CE item is drawn as its picture, like the running menu.
+                var sprite = v.kind().equals("item") ? images.sprite(preview.expand(v.itemModel())) : null;
+                if (sprite != null && v.itemModel().contains("{")) {
+                    o.addProperty("kind", "glyph");
+                    o.addProperty("texture", sprite.reference());
+                    o.addProperty("dynamic", true);
+                    o.addProperty("aspect", sprite.aspect());
+                    break;
+                }
                 o.addProperty("item", v.source());
                 String model = preview.expand(v.itemModel());
                 o.addProperty("model", model);
@@ -315,13 +328,9 @@ final class EditorBridge implements LumaMenuEditing {
         return o;
     }
 
-    private static String reference(String model, Map<String, String> imageReferences) {
-        if (model.isEmpty()) return null;
-        String found = imageReferences.get(model);
-        if (found != null) return found;
-        String vanilla = ImageCatalog.MODEL_PREFIX + "vanilla/", craftEngine = ImageCatalog.MODEL_PREFIX + "ce/";
+    private static String reference(String model) {
+        String vanilla = ImageCatalog.MODEL_PREFIX + "vanilla/";
         if (model.startsWith(vanilla)) return "vanilla/" + model.substring(vanilla.length());
-        if (model.startsWith(craftEngine)) return "ce/" + model.substring(craftEngine.length());
         return null;
     }
 
@@ -445,8 +454,16 @@ final class EditorBridge implements LumaMenuEditing {
             if (reference.startsWith("ce/")) {
                 String rest = reference.substring(3);
                 int slash = rest.indexOf('/');
-                Path file = images.craftEngine().file(rest.substring(0, slash) + ":" + rest.substring(slash + 1));
-                return file == null ? null : Files.readAllBytes(file);
+                String texture = rest.substring(0, slash) + ":" + rest.substring(slash + 1);
+                Path file = images.craftEngine().file(texture);
+                if (file == null) return null;
+                // An animated texture shows its first frame, as its glyph does.
+                var sprite = images.craftEngine().items().texture(texture);
+                if (sprite == null || sprite.columns() * sprite.rows() == 1) return Files.readAllBytes(file);
+                var frame = ImageIO.read(file.toFile()).getSubimage(0, 0, sprite.width(), sprite.height());
+                var out = new ByteArrayOutputStream();
+                ImageIO.write(frame, "png", out);
+                return out.toByteArray();
             }
             var cell = images.craftEngine().cell(reference.substring("glyph/".length()));
             if (cell == null) return null;
