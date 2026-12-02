@@ -1,0 +1,83 @@
+format: 4
+id: showcase
+# LumaMenu 功能一览：/lumamenu open 默认打开这一页。不写 theme:，跟随玩家选择的主题（内置为原版风 vanilla）；右上角两个标签切换随包附带的原版/末地主题。
+# 坐标为左上角原点、Y 向下的画布坐标（452x180），offset 是节点中心；画面可超出画布，点击区不会。
+# 网格与集合需要 Skript 或插件 API 提供数据，不在本页演示。
+session:
+  'on': 'false'
+  name: （尚未输入）
+  notice: ''
+data:
+  is-vanilla: {type: literal, source: '{theme}', values: {vanilla: 'true'}, fallback: 'false'}
+  not-vanilla: {type: literal, source: '{theme}', values: {vanilla: 'false'}, fallback: 'true'}
+  is-end: {type: literal, source: '{theme}', values: {end: 'true'}, fallback: 'false'}
+  not-end: {type: literal, source: '{theme}', values: {end: 'false'}, fallback: 'true'}
+  on-label: {type: session, source: 'on', values: {'true': 开启, 'false': 关闭}, fallback: 关闭}
+  on-color: {type: session, source: 'on', values: {'true': '#3FA34D', 'false': '#B03A2E'}, fallback: '#B03A2E'}
+  bar-value: {type: session, source: 'on', values: {'true': '0.85', 'false': '0.3'}, fallback: '0.3'}
+  on-show: {type: session, source: 'on', values: {'true': 'true', 'false': 'false'}, fallback: 'false'}
+  off-show: {type: session, source: 'on', values: {'true': 'false', 'false': 'true'}, fallback: 'true'}
+forms:
+  name:
+    title: 输入框演示
+    submit: 确定
+    cancel: 取消
+    fields:
+      name: {label: 随便写点什么, initial: '', max-length: 32}
+pages:
+  showcase:
+    title: 功能一览
+    elements:
+      panel: {panel: theme, size: [436, 166], header: 24, at: [226, 79], layer: -1}
+      title: {text: '&lLumaMenu', color: '@title', align: left, wrap: 66, lines: 1, at: [51, 8]}
+      subtitle: {text: '功能一览 · 你好，{player}', color: '@muted', align: left, wrap: 150, lines: 1, at: [163, 8]}
+      notice: {text: '{notice}', color: '@accent-text', wrap: 80, lines: 1, at: [284, 8]}
+      vanilla-on: {tab: 原版, selected: true, size: [44, 16], show-if: '{is-vanilla}', at: [350, 8], hint: 当前主题}
+      vanilla-off: {tab: 原版, size: [44, 16], show-if: '{not-vanilla}', click: 'theme: vanilla', at: [350, 8], hint: 切换主题（整页重画）}
+      end-on: {tab: 末地, selected: true, size: [44, 16], show-if: '{is-end}', at: [396, 8], hint: 当前主题}
+      end-off: {tab: 末地, size: [44, 16], show-if: '{not-end}', click: 'theme: end', at: [396, 8], hint: 切换主题（整页重画）}
+      close: {button: ×, look: theme, size: [16, 16], click: close, at: [428, 8], hint: 关闭（也可按 Esc）}
+
+      # 第一行：模型与图片 / 文字排版 / 状态与变量
+      models-card: {card: theme, size: [136, 52], at: [82, 52], layer: -0.5}
+      models-title: {text: '&l模型与图片', color: '@title', align: left, wrap: 120, lines: 1, at: [80, 33]}
+      diamond: {item: 'minecraft:diamond', size: [22, 22], at: [34, 58], hint: 原版物品，物品栏姿态}
+      grass: {item: 'minecraft:grass_block', size: [22, 22], at: [66, 58], hint: 方块，物品栏姿态（30°斜视）}
+      apple: {image: 'minecraft:item/apple', size: [20, 20], at: [98, 58], hint: 'type: image，引用原版贴图'}
+      sword: {item: 'minecraft:netherite_sword', size: [20, 20], turn: [0, 0, 45], stretch: [1.4, 1, 1], at: [130, 58], hint: 'XYZ 旋转与拉伸（rotation / stretch）'}
+
+      text-card: {card: theme, size: [136, 52], at: [226, 52], layer: -0.5}
+      text-title: {text: '&l文字排版', color: '@title', align: left, wrap: 120, lines: 1, at: [224, 33]}
+      colors: {text: '&c红 &a绿 &#3F76E4自定义 &l粗体&r &o斜体', color: '@text', align: left, wrap: 124, lines: 1, at: [226, 45]}
+      wrap: {text: 服务端按真实字宽换行，位置与点击区恒定, color: '@text', wrap: 124, lines: 2, at: [226, 59], hint: 'line-width + max-lines'}
+      faint: {text: 半透明, color: '@text', alpha: 110, align: left, wrap: 60, lines: 1, at: [194, 72]}
+      right: {text: 右对齐, color: '@muted', align: right, wrap: 60, lines: 1, at: [258, 72]}
+
+      state-card: {card: theme, size: [136, 52], at: [370, 52], layer: -0.5}
+      state-title: {text: '&l状态与变量', color: '@title', align: left, wrap: 80, lines: 1, at: [348, 33]}
+      toggle: {button: 切换, look: theme, size: [36, 14], click: 'toggle: on', at: [416, 33], hint: 'toggle 改变会话状态，只刷新变化处'}
+      on-text: {text: '开关：{on-label}', color: '{on-color}', align: left, wrap: 120, lines: 1, at: [370, 46], hint: 颜色也来自变量}
+      dot: {badge: theme, at: [312, 58]}
+      bar: {bar: '{bar-value}', size: [108, 6], at: [372, 58]}
+      shown: {text: '&a开关打开后才出现', align: left, wrap: 120, lines: 1, show-if: '{on-show}', at: [370, 70]}
+      hidden: {text: 'show-if 控制显示', color: '@muted', align: left, wrap: 120, lines: 1, show-if: '{off-show}', at: [370, 70]}
+
+      # 第二行：动作 / 按钮与输入
+      actions-card: {card: theme, size: [208, 56], at: [118, 112], layer: -0.5}
+      actions-title: {text: '&l动作', color: '@title', align: left, wrap: 120, lines: 1, at: [80, 91]}
+      do-notice: {button: 提示, look: theme, icon: 'minecraft:oak_sign', icon-size: 12, size: [96, 18], click: 'notice: 你点了提示', at: [68, 105], hint: 'notice：写到标题栏'}
+      do-sound: {button: 音效, look: theme, icon: 'minecraft:note_block', icon-size: 12, size: [96, 18], click: 'sound: block.note_block.bell-0.8-1.2', at: [168, 105], hint: 'sound：自带音效时不再播放主题点击声'}
+      do-tell: {button: 聊天消息, look: theme, icon: 'minecraft:paper', icon-size: 12, size: [96, 18], click: 'say: &d这条消息只发给你', at: [68, 127], hint: 'tell：发送聊天消息'}
+      do-open: {button: 打开页面, look: theme, icon: 'minecraft:compass', icon-size: 12, size: [96, 18], click: 'page: coordinates', at: [168, 127], hint: 'page：换页，会话值保留'}
+
+      input-card: {card: theme, size: [208, 56], at: [334, 112], layer: -0.5}
+      input-title: {text: '&l按钮与输入', color: '@title', align: left, wrap: 120, lines: 1, at: [296, 91]}
+      gesture: {button: 单击/双击, look: theme, tone: primary, size: [70, 18], at: [272, 108], hint: 单击与双击执行不同动作, click: 'notice: 单击', double-click: 'notice: 双击'}
+      ask: {button: 输入框, look: theme, size: [56, 18], click: 'form: name', at: [343, 108], hint: 打开原生输入框，结果写回状态}
+      off: {button: 不可用, look: theme, tone: disabled, size: [56, 18], at: [407, 108], hint: 禁用样式}
+      answer: {text: '输入内容：{name}', color: '@text', align: left, wrap: 196, lines: 1, at: [334, 128]}
+
+      # 底部
+      hint: {text: 悬停查看说明 · Esc 关闭 · /lumamenu theme 切换主题, color: '@muted', align: left, wrap: 260, lines: 1, at: [144, 149]}
+      calibrate: {button: 重新定位, look: theme, size: [64, 16], click: calibrate, at: [334, 149], hint: 更换窗口、FOV 或 GUI 缩放后重新定位}
+      coordinates: {button: 坐标校验, look: theme, size: [64, 16], click: 'page: coordinates', at: [404, 149], hint: 整片点击网格}

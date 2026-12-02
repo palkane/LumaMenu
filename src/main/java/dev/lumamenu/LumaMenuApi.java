@@ -1,0 +1,89 @@
+package dev.lumamenu;
+
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/** Obtain through Bukkit's ServicesManager. All calls and callbacks run on the server thread. */
+public interface LumaMenuApi {
+    Set<String> pages();
+    /** Current menu page of the player, or null when no menu (or only the calibration) is open. */
+    String page(Player player);
+    /** Re-presents the open page with fresh displays, variables and permissions; false when nothing is open. */
+    boolean refresh(Player player);
+    boolean calibrated(Player player);
+    Handle open(Plugin owner, Player player, String page, Map<String, String> values,
+                Consumer<Action> callback, Consumer<Closed> closed);
+    /**
+     * Opens a page owned by LumaMenu itself, for scripts: YAML actions only, {@code callback:} goes nowhere. An
+     * uncalibrated player is calibrated first and then sees the page. False (and a message) when it cannot open.
+     */
+    boolean openPage(Player player, String page);
+    /** The player's open page session, as {@link Handle#id}, or null (none, or only the calibration). */
+    UUID session(Player player);
+    /**
+     * Starts the loop {@code loop} of the open page's {@code motion:}; false when no menu is open, the page has no such
+     * loop, or the menu cannot animate (client-mod scenes, cinematic pages).
+     */
+    boolean play(Player player, String loop);
+    /** Stops the loop; its elements glide back to their places. False when it was not running. */
+    boolean stop(Player player, String loop);
+    /**
+     * Plays the timeline {@code id} of timelines/*.yml: its page opens like a menu and its channels run; the menu
+     * closes when it ends, unless it repeats or has {@code after: stay}. Moving to another page ends the timeline.
+     * Throws when the timeline is unknown or the player may not play it.
+     */
+    boolean timeline(Player player, String id);
+    /** Ends the player's running timeline early; false when none is playing. */
+    boolean stopTimeline(Player player);
+    /**
+     * Sends the cinematic stand-in's equipment again, firing {@link LumaMenuStandInEvent}; false when the player's
+     * stand-in is not shown (no cinematic page, or the camera is still flying).
+     */
+    default boolean redressStandIn(Player player) { return false; }
+    /**
+     * Glides the cinematic camera of the player's open page to the shot {@code cinematic.shots.<shot>} (null: back to
+     * the page's own framing); with {@code clear-view} the cleared blocks follow. False when no cinematic camera is out;
+     * throws when the page has no such shot.
+     */
+    default boolean shot(Player player, String shot) { return false; }
+    void calibrate(Player player);
+    void close(Player player);
+    RenderMode mode(Player player);
+    void mode(Player player, RenderMode mode) throws java.io.IOException;
+
+    interface Handle {
+        UUID id();
+        Player player();
+        String page();
+        boolean active();
+        void open(String page);
+        boolean back();
+        void update(Map<String, String> values);
+        /**
+         * Shows the layout's {@code forms.<form>} as a native Dialog with text inputs in place of the menu's Dialog;
+         * the displays stay. {@code submitted} gets every field, then the menu's Dialog returns unless the callback
+         * closed the menu or opened another one. Cancel or Esc returns to the menu without calling it.
+         */
+        void openForm(String form, Consumer<Map<String, String>> submitted);
+        /**
+         * Lets the owner show its own Dialog without the menu closing: clicks stop, the displays stay. {@link #resume}
+         * brings the menu's Dialog back with whatever changed meanwhile.
+         */
+        void suspend();
+        void resume();
+        void close();
+    }
+    record Action(Handle handle, String page, String control, String value) {}
+    record Closed(UUID session, Player player, Reason reason) {}
+    enum Reason {
+        CLOSED, REPLACED, RELOAD, PLAYER_QUIT, WORLD_CHANGED, TELEPORT, INVENTORY_OPENED,
+        PLAYER_DIED, RESOURCE_PACK_CHANGED, OWNER_DISABLED, PERMISSION_LOST, PLUGIN_DISABLED, ERROR, DAMAGED,
+        /** The player's eyes are in water or lava, where the client narrows the view and the menu no longer lines up. */
+        SUBMERGED
+    }
+}

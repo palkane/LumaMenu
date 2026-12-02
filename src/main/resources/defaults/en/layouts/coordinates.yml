@@ -1,0 +1,43 @@
+format: 4
+id: coordinates
+title: Cross coordinate check
+# This page checks the whole hit area, so it keeps the full 452x180 canvas.
+area: [452, 180]
+pages:
+  coordinates:
+    elements:
+      panel:
+        at: [226, 70.5]
+        layer: -1
+        group:
+          outline: {frame: '#000000', size: [468, 237]}
+          fill: {rect: '#C6C6C6', size: [466, 235], layer: 0.01}
+          light-top: {rect: '#FFFFFF', size: [464, 2], at: [-1, -116.5], layer: 0.02}
+          light-left: {rect: '#FFFFFF', size: [2, 233], at: [-232, -1], layer: 0.02}
+          shade-right: {rect: '#555555', size: [2, 233], at: [232, 1], layer: 0.02}
+          shade-bottom: {rect: '#555555', size: [464, 2], at: [1, 116.5], layer: 0.02}
+      ruler:
+        grid: 10
+        size: [460, 180]
+        color: '#8B8B8B'
+        at: [230, 90]
+        click: 'callback: probe'
+      reference:
+        frame: '#FFFFFF'
+        size: [452, 180]
+        at: [226, 90]
+        layer: 1
+      title:
+        text: Cross coordinates · 10 click units per cell
+        size: [330, auto]
+        font-size: 10
+        color: '#404040'
+        at: [226, -31]
+        layer: 2
+      result:
+        text: '{probe}'
+        size: [440, auto]
+        font-size: 7
+        color: '#404040'
+        at: [226, -13]
+        layer: 2

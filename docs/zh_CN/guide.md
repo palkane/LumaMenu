@@ -1,0 +1,84 @@
+# LumaMenu 使用指南
+
+LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给透明的原版 Dialog 处理。玩家不用装模组，只需接收服务器资源包。
+
+## 运行环境
+
+- Paper 或 Leaf **26.3**，Java **25**
+- PacketEvents **2.14.0**
+- 一个能合并 LumaMenu 资源包的服务器资源包
+- 可选：PlaceholderAPI（`papi` 数据）、Skript + skript-reflect（`skript` 数据、集合）、CraftEngine（CE 图片与物品）
+
+启动时会检查服务端和 PacketEvents 版本，不符合就停用自身。
+
+## 安装
+
+1. 把 `LumaMenu-<版本>.jar` 和 PacketEvents 放进 `plugins/`，启动一次。
+2. 插件生成 `plugins/LumaMenu/`：`config.yml`、`themes.yml`、示例布局和 `resourcepack/lumamenu-26.3.zip`。新安装时，服务器 JVM 语言为中文就用中文，否则用英文（`config.yml` 的 `language`）。
+3. 把 `resourcepack/lumamenu-26.3.zip` 合并进玩家下载的资源包（见下文）并发布。
+4. 进服接收资源包，执行 `/lumamenu open`。第一次会先要求定位。
+
+## 资源包
+
+资源包里有点击区字体、图片模型和几个核心着色器（`gui`、`text`、`item`、`entity`、`position_color`、`position_tex_color`、`glint`）。增删图片或改了与资源包有关的选项（`hide-warning`、`hide-focus-outline`、`escape-footer`、`replace-crosshair`、`resource-namespace`）后，要重新导出并合包；`/lumamenu reload` 和 `/lumamenu export` 都会重写 zip。
+
+- **CraftEngine**：在 CraftEngine 的 `config.yml` 里把 `LumaMenu/resourcepack/lumamenu-26.3.zip` 加进 `merge-external-zip-files`，然后 `ce reload all`。如果别的资源包也带 `assets/minecraft/shaders/core/*`，在 `duplicated-files-handler` 里让 LumaMenu 的文件优先。
+- **其他资源包管理插件**（ItemsAdder、Nexo、手工资源包）：用该插件“合并外部 zip/文件夹”的功能，或直接把 zip 内容解压进资源包。核心着色器必须是 LumaMenu 的版本；如果你的资源包已经改过同名核心着色器，两边需要手工合并。
+- `resource-namespace: minecraft` 把全部资源放到 `minecraft:lumamenu/…` 下，适合不喜欢多出命名空间的合包工具（需重启）。
+
+光影（Iris/OptiFine）会替换核心着色器。默认的**兼容**模式开不开光影外观一致；**增强**模式需要关闭光影。
+
+## 定位
+
+服务器读不到玩家的窗口大小、GUI 缩放和视野，所以没装客户端模组的玩家要定位一次：依次点四个角的十字中心（默认每角 3 次）。完成后打开检查页 `calibration-check`，显示实际点击区。
+
+- 每人最多保存 5 个预设（`/lumamenu calibrate`），换窗口大小、GUI 缩放或视野时切换。
+- GUI 高度与定位时不同时，菜单第一行显示 `screen-change-notice`。改视野检测不到。
+- 水下和岩浆里客户端会缩小视野，菜单拒绝打开，已开的菜单入水即关闭。
+- 装了可选客户端模组（Fabric）的玩家不需要定位。
+
+## 命令与权限
+
+| 命令 | 权限 | |
+| --- | --- | --- |
+| `/lumamenu open [页面]` | `lumamenu.use`（加页面的 `permission`） | 打开页面（默认 `showcase`） |
+| `/lumamenu list` | `lumamenu.use` | 列出布局文件及页面 |
+| `/lumamenu calibrate` | `lumamenu.use` | 定位预设 |
+| `/lumamenu close` | `lumamenu.use` | 关闭自己的菜单 |
+| `/lumamenu mode [compatible\|enhanced]` | `lumamenu.use` | 自己的显示模式 |
+| `/lumamenu theme [主题]` | `lumamenu.use` | 自己的主题 |
+| `/lumamenu reload [文件]` | `lumamenu.admin` | 重新编译全部布局、主题和配置，或只重读一个布局文件 |
+| `/lumamenu export` | `lumamenu.admin` | 重写资源包 zip |
+| `/lumamenu status` | `lumamenu.admin` | 页面数、玩家缓存、会话 |
+| `/lumamenu debug [on\|off]` | `lumamenu.admin` | 给实际点击区着色 |
+| `/lumamenu edit [文件]` | `lumamenu.admin` | 打开网页编辑器（LumaMenuEditor 附属） |
+| `/lumamenu timeline <时间线\|stop> [玩家]` | `lumamenu.admin` | 播放/停止时间线 |
+| `/lumamenu bench [间隔] [轮数] [连开数]` | `lumamenu.admin` | 在自己身上逐页压测 |
+
+`lumamenu.use` 默认所有人，`lumamenu.admin` 默认 OP。别名 `/luma`。
+
+## 配置与语言
+
+`config.yml` 每一项都在文件里有说明。`language: en | zh_CN` 选择消息语言；任意一条文字可以在 `plugins/LumaMenu/lang/<语言>.properties` 里按内置文件的键覆盖（没写的键仍用内置）。修改后执行 `/lumamenu reload`。
+
+## 数据目录
+
+| 路径 | |
+| --- | --- |
+| `layouts/*.yml` | 菜单（见 [layouts.md](layouts.md)） |
+| `themes.yml` | 主题 |
+| `timelines/*.yml` | 时间线（页面动效写在布局里） |
+| `images/` | `type: image` 用的 PNG |
+| `sets/*.nbt` | 镜头布景用的结构文件 |
+| `calibration*.properties`、`render-modes.properties`、`player-themes.properties` | 玩家数据；多个服务器可以共用同一个目录 |
+| `cache/` | 编译缓存；删掉或过期会自动重建 |
+| `resourcepack/` | 导出的资源包 |
+
+多个服务器可以用软链共用一个数据目录；改完后每个服务器各执行一次 `/lumamenu reload`。
+
+## 常见问题
+
+- **点击落在按钮旁边**：定位后改了窗口大小、GUI 缩放或视野，执行 `/lumamenu calibrate`。`/lumamenu debug` 能看到实际点击位置。
+- **菜单显示紫黑方块或方框**：合并后的资源包过期，重新导出、合包并发布。
+- **reload 失败**：提示里有文件和元素名；整个 reload 成功之前不会替换任何内容。
+- **开光影后显示异常**：让玩家切回 `compatible` 模式。

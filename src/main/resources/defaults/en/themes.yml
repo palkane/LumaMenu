@@ -1,0 +1,83 @@
+# LumaMenu themes. A layout with theme: <name> at the top always uses that theme; without it the layout follows the
+# player's choice (/lumamenu theme, or the layout action theme: <name>), and default when nothing is chosen.
+# Layouts that follow the player are compiled once per non-default theme (page IDs page~theme). label is the name players see.
+# Once themes are listed here, only the listed ones exist; delete this file to keep only the built-in vanilla.
+# Use colors as '@name' in any color field (with quotes). Every theme starts from the built-in vanilla colors, so a new
+# theme only lists what it changes.
+# Optional colors (drawn only in themes that set them): panel-shade, the 2-unit bevel of panels (top/left use
+# panel-highlight, bottom/right this); button-light, a 1-unit top/left highlight on normal buttons;
+#   card-light, the bottom/right edge of cards (inset look); panel-inset, an inner frame line 3 units inside panels;
+#   header-gem, a small square in the middle of the title bar line; card-stripe, a 2-unit bar on the left of cards.
+# button-text: text color of normal buttons and unselected tabs; text when unset.
+# click-sound: sound played when menu buttons are clicked, in the format of the layout action sound:
+# (soundID[-volume[-pitch]]); not repeated when the button has its own sound: action; empty for silence.
+# corner: path prefix under images/; panel corners use <prefix>-tl/-tr/-bl/-br.png, nothing when empty;
+# corner-size is their displayed size (units).
+default: vanilla
+themes:
+  # Vanilla container look: #C6C6C6 panels, black outline, white highlight and #555555 shade, grey vanilla buttons with white text; the accent is the experience bar green.
+  vanilla:
+    label: Vanilla
+    click-sound: ui.button.click-0.25-1
+    corner: ''
+    colors:
+      panel: '#C6C6C6'
+      panel-border: '#C6C6C6'
+      panel-glow: '#000000'
+      panel-highlight: '#FFFFFF'
+      panel-shade: '#555555'
+      header: '#C6C6C6'
+      header-line: '#8B8B8B'
+      title: '#404040'
+      text: '#404040'
+      muted: '#6B6B6B'
+      accent: '#4F8A2B'
+      accent-dark: '#2E5A17'
+      accent-light: '#7DBE4E'
+      accent-text: '#2E6B12'
+      on-accent: '#FFFFFF'
+      button: '#6F6F6F'
+      button-border: '#000000'
+      button-shade: '#555555'
+      button-light: '#AAAAAA'
+      button-text: '#FFFFFF'
+      disabled: '#8B8B8B'
+      disabled-border: '#555555'
+      card: '#BDBDBD'
+      card-border: '#8B8B8B'
+      card-light: '#FFFFFF'
+      track: '#373737'
+      slot-empty: '#8B8B8B'
+  # End look: deep void purple panels, purpur borders, end stone yellow text and an ender eye teal gem in the middle of the title bar.
+  end:
+    label: End
+    click-sound: item.chorus_fruit.teleport-0.25-1.6
+    corner: ''
+    colors:
+      panel: '#1B1526'
+      panel-border: '#A97FA9'
+      panel-glow: '#0A0710'
+      panel-highlight: '#3A2C4A'
+      panel-inset: '#2E2340'
+      header: '#231B31'
+      header-line: '#7D5A86'
+      header-gem: '#3FBFA0'
+      title: '#EDE9AE'
+      text: '#DCD8BC'
+      muted: '#9A8FA8'
+      accent: '#A06BAF'
+      accent-dark: '#6E4778'
+      accent-light: '#C99BD4'
+      accent-text: '#D3A6DE'
+      on-accent: '#FFFFFF'
+      button: '#2C2239'
+      button-border: '#7D5A86'
+      button-shade: '#1E1729'
+      button-light: '#4A3A5E'
+      button-text: '#EDE9AE'
+      disabled: '#221B2B'
+      disabled-border: '#3A2F46'
+      card: '#211A2D'
+      card-border: '#4A3A5E'
+      track: '#120E19'
+      slot-empty: '#4A3A5E'

@@ -1,0 +1,84 @@
+# LumaMenu guide
+
+LumaMenu draws menus with display entities that only the viewing player receives, and takes clicks and hovers through a transparent vanilla Dialog. Players need no mod, only your server resource pack.
+
+## Requirements
+
+- Paper or Leaf **26.3**, Java **25**
+- PacketEvents **2.14.0**
+- A server resource pack that you can merge LumaMenu's pack into
+- Optional: PlaceholderAPI (`papi` data), Skript + skript-reflect (`skript` data, collections), CraftEngine (CraftEngine images and items)
+
+LumaMenu checks the server and PacketEvents versions at startup and disables itself on anything else.
+
+## Installation
+
+1. Put `LumaMenu-<version>.jar` and PacketEvents into `plugins/` and start the server once.
+2. LumaMenu writes `plugins/LumaMenu/` with `config.yml`, `themes.yml`, example layouts and `resourcepack/lumamenu-26.3.zip`. A new install uses Chinese when the server JVM's language is Chinese, English otherwise (`language` in `config.yml`).
+3. Merge `resourcepack/lumamenu-26.3.zip` into the resource pack your players download (see below) and publish it.
+4. Join, accept the pack, and run `/lumamenu open`. The first time, you are asked to calibrate.
+
+## Resource pack
+
+The pack holds the click-area fonts, image models and a few core shaders (`gui`, `text`, `item`, `entity`, `position_color`, `position_tex_color`, `glint`). Re-export and re-merge whenever you add images or change pack-related options (`hide-warning`, `hide-focus-outline`, `escape-footer`, `replace-crosshair`, `resource-namespace`); `/lumamenu reload` and `/lumamenu export` rewrite the zip.
+
+- **CraftEngine**: add `LumaMenu/resourcepack/lumamenu-26.3.zip` to `merge-external-zip-files` in CraftEngine's `config.yml`, then `ce reload all`. If another pack also ships `assets/minecraft/shaders/core/*`, list LumaMenu's files first in `duplicated-files-handler` so its shaders win.
+- **Other pack managers** (ItemsAdder, Nexo, a hand-made pack): use the manager's "merge external zip/folder" feature, or unzip the contents into your pack. The core shader files must end up as LumaMenu's versions; if your pack already modifies the same core shaders, the two sets have to be merged by hand.
+- `resource-namespace: minecraft` moves everything under `minecraft:lumamenu/…` for pack managers that dislike extra namespaces (restart required).
+
+Shader packs (Iris/OptiFine) replace core shaders. The default **compatible** mode is designed to look the same with or without shader packs; **enhanced** mode needs shader packs off.
+
+## Calibration
+
+The server cannot read a player's window size, GUI scale or FOV, so players without the client mod calibrate once: click the centre of a cross in each corner (3 clicks per corner by default). Afterwards a check page (`calibration-check`) shows the real click areas.
+
+- Each player can keep up to 5 presets (`/lumamenu calibrate`) and switch when they change window size, GUI scale or FOV.
+- When the GUI height no longer matches the calibration, the first line of the menu shows `screen-change-notice`. FOV changes cannot be detected.
+- Under water and in lava the client narrows the view, so menus refuse to open there and close when the player dives in.
+- Players with the optional LumaMenu client mod (Fabric) never calibrate.
+
+## Commands and permissions
+
+| Command | Permission | |
+| --- | --- | --- |
+| `/lumamenu open [page]` | `lumamenu.use` (+ the page's `permission`) | Open a page (default: `showcase`) |
+| `/lumamenu list` | `lumamenu.use` | Layout files and their pages |
+| `/lumamenu calibrate` | `lumamenu.use` | Calibration presets |
+| `/lumamenu close` | `lumamenu.use` | Close your menu |
+| `/lumamenu mode [compatible\|enhanced]` | `lumamenu.use` | Your render mode |
+| `/lumamenu theme [theme]` | `lumamenu.use` | Your theme |
+| `/lumamenu reload [file]` | `lumamenu.admin` | Recompile all layouts, themes and config, or one layout file |
+| `/lumamenu export` | `lumamenu.admin` | Rewrite the resource pack zip |
+| `/lumamenu status` | `lumamenu.admin` | Pages, cached players, sessions |
+| `/lumamenu debug [on\|off]` | `lumamenu.admin` | Tint the real click areas |
+| `/lumamenu edit [file]` | `lumamenu.admin` | Open the web editor (LumaMenuEditor add-on) |
+| `/lumamenu timeline <id\|stop> [player]` | `lumamenu.admin` | Play/stop a timeline |
+| `/lumamenu bench [interval] [rounds] [burst]` | `lumamenu.admin` | Benchmark every page on yourself |
+
+`lumamenu.use` defaults to everyone, `lumamenu.admin` to operators. Alias: `/luma`.
+
+## Configuration and language
+
+Every option in `config.yml` is documented in the file. `language: en | zh_CN` picks the message language; any single text can be overridden in `plugins/LumaMenu/lang/<language>.properties` using the keys of the bundled file (other keys stay bundled). Run `/lumamenu reload` after changes.
+
+## Data folder
+
+| Path | |
+| --- | --- |
+| `layouts/*.yml` | Menus (see [layouts.md](layouts.md)) |
+| `themes.yml` | Themes |
+| `timelines/*.yml` | Timelines (page motion lives in the layouts) |
+| `images/` | PNG images for `type: image` |
+| `sets/*.nbt` | Structure files for cinematic sets |
+| `calibration*.properties`, `render-modes.properties`, `player-themes.properties` | Per-player data; safe to share between servers through one folder |
+| `cache/` | Compiled pages; deleted or stale caches are rebuilt |
+| `resourcepack/` | Exported pack |
+
+Several servers may share one data folder (symlink); run `/lumamenu reload` on each after editing.
+
+## Troubleshooting
+
+- **Clicks land beside the buttons**: the player changed window size, GUI scale or FOV since calibrating; `/lumamenu calibrate`. `/lumamenu debug` shows where clicks really land.
+- **Menu shows missing textures or squares**: the merged pack is out of date; export, merge and publish again.
+- **Reload fails**: the message names the file and element; nothing is replaced until the whole reload succeeds.
+- **Looks wrong with shader packs**: switch the player to `compatible` mode.

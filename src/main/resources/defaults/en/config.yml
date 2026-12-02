@@ -1,0 +1,87 @@
+# Message language: en or zh_CN. Single texts can be overridden by key in plugins/LumaMenu/lang/<language>.properties.
+# Run /lumamenu reload after changing it.
+language: en
+
+# true: draw a clickable × at the top right of the Dialog body, disable Esc and drop the native exit button.
+# The × owns the top-right 10x9 click units of the body; layout controls there no longer respond.
+# false: bring back the native "Close" button and Esc; the footer takes about 33 units, small windows may scroll.
+corner-close: true
+
+# Whether pages with the top-right × may also be closed with Esc (default on); takes no click cells. A page or layout
+# file can turn it off with close-with-escape: false.
+# Closing a Dialog with Esc does not tell the server, so from 5 ticks after showing the plugin treats a newly pressed
+# move/jump/sneak key as closed (while the client is told it is in creative, digging, swinging, using and picking up
+# count too); until then the menu picture stays.
+# Native close pages (corner-close: false) support Esc anyway. Run /lumamenu reload after changing it.
+close-with-escape: true
+
+# With Esc allowed on × pages: if none of the controls this player can click right now are in the last two canvas rows
+# (Y≥162), use the native close footer instead. Its button is blank and 1 unit wide, and the resource pack shader draws
+# only that button transparent; Esc then tells the server immediately instead of waiting for a move key (default on).
+# The cost: those two rows cannot be clicked (they still render). Pages with clickable controls in the last two rows
+# keep the footer-less behaviour above. Run /lumamenu reload and rebuild your merged resource pack after changing it.
+escape-footer: true
+
+# Hide the warning icons at the top of the Dialog in the exported resource pack (default on); reload/export and
+# rebuild the merged pack after changing it. Affects the three warning icons of every Dialog in the same pack; native
+# clicks, tooltips and the top spacing stay.
+hide-warning: true
+
+# Hide the white focus outline around the menu body in the exported pack (default on): the GUI color shader drops only
+# pure white lines exactly where the menu body border is, computed from the current screen size, so focus outlines of
+# other screens are untouched. Players who changed window size or GUI scale since calibrating, or who use a legacy
+# calibration, still see it. Reload/export and rebuild the merged pack after changing it.
+hide-focus-outline: true
+
+# Screen change notice: for calibrated players without the client mod, when the current GUI height differs from the one
+# measured at calibration (window size or GUI scale changed), the first line of the menu body shows this text; when the
+# height matches, the resource pack text shader hides it, and it takes no click cells. The server cannot read the FOV,
+# so FOV changes are not detected. Single line of plain text, no color codes, no wider than the menu; "" turns it off.
+# Text colors #07xxxx/#06xxxx are reserved by this feature. Without this key the language file's notice.screen-change
+# is used. Run /lumamenu reload after changing it; the first time, rebuild the merged pack too.
+# screen-change-notice: "Screen size changed, menus may miss clicks; please recalibrate"
+
+# Click outline precision of rotated nodes (including rotated parent groups): 1, 2, 4, 8 or 16, default 2 click units.
+# Larger means coarser steps and usually fewer glyphs/packets; whole cells touching the outline are clickable, so edges
+# may reach out by less than a cell. Models use their bounds, other controls their rectangle; the picture is unchanged
+# and transparent texture pixels are not detected. Stretch without rotation keeps 1-unit precision; untransformed
+# controls and the calibration grid are unaffected. Compiled per calibration at reload and reused when opening;
+# run /lumamenu reload after changing it.
+rotation-hit-step: 2
+
+# Players who have not calibrated get the calibration screen once per login, about a second after their client has
+# loaded the world and the resource pack has loaded. Players with the client mod are never prompted.
+# Cancelling or failing keeps the old state; /lumamenu calibrate, or opening a menu, calibrates later.
+# Run /lumamenu reload after changing it.
+calibrate-on-join: true
+
+# Clicks per corner while calibrating (2, 3 or 4). The cells shrink each time and the last cell size sets the precision:
+# 3 (32→8→1 units, default) is as precise as 4 (32→8→2→1), since the smallest click is 1 unit;
+# 2 (27→3) saves 4 clicks but the average error is about 2.7 times that of 3 (simulated: 0.95 vs 0.35 units on average,
+# at most 2.0 vs 0.8 in 95% of cases).
+calibration-clicks: 3
+
+# Hide the experience bar and level while a menu is open (default on): packets to this player only make the client of a
+# survival/adventure player believe it is in creative. The server's game mode is unchanged; movement, falling, water and
+# vehicles are still computed by the client, and the real mode and flight abilities are sent again on close.
+# With a waypoint nearby (locator_bar) or on a jumping mount, that line shows the locator/jump bar and cannot be hidden.
+hide-experience-bar: true
+
+# Replace the vanilla crosshair with one from a HUD plugin (default off): when on, the exported pack makes the vanilla
+# crosshair texture transparent and lumamenu:crosshair a light grey cross of the same shape. When off, that font is
+# transparent and zero-width and the vanilla crosshair is unchanged. A HUD plugin (e.g. a CustomNameplates action bar)
+# must keep sending (YAML double-quoted):
+#   "<font:lumamenu:crosshair><#FC04F8>\uE000\uE001</#FC04F8></font>"
+# U+E000 is the crosshair and U+E001 takes its width back, so the action bar width does not change; no bold or shadow
+# color. The pack shader draws it at the screen centre; while a menu is open the plugin removes this text from the
+# action bars sent to that player, so the crosshair disappears. Reload and rebuild the merged pack after changing it.
+replace-crosshair: false
+
+# Layout files (name without .yml) skipped by /lumamenu bench, e.g. block/machine screens not opened as menus:
+# bench-exclude: [machines]. Run /lumamenu reload after changing it.
+bench-exclude: []
+
+# Namespace of the exported resource pack: lumamenu (default, resources are lumamenu:<path>) or minecraft (resources
+# are minecraft:lumamenu/<path>, so merging adds no namespace). Font and other IDs change with it, e.g. the crosshair
+# font becomes minecraft:lumamenu/crosshair. Restart the server and rebuild the merged pack after changing it.
+resource-namespace: lumamenu

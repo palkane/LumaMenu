@@ -1,0 +1,139 @@
+format: 4
+id: motion
+# Motion demo: intro timeline timelines/motion-intro.yml (/lumamenu timeline motion-intro), page motion in the motion page's motion: (/lumamenu open motion)
+look-down: false
+session:
+  notice: ''
+pages:
+  motion-intro:
+    title: Intro
+    elements:
+      veil: {rect: '#07080C', size: [560, 320], at: [226, 72], layer: -3}
+      glow: {rect: '#10202A', size: [300, 190], at: [226, 72], layer: -2.5}
+      slit: {rect: '#7FDBFF', size: [2, 2], at: [226, 72], layer: -2}
+      scan0: {rect: '#BFEFFF', size: [236, 1], at: [226, 4], layer: 1}
+      scan1: {rect: '#BFEFFF', size: [236, 1], at: [226, 4], layer: 1}
+      shard0: {rect: '#7FDBFF', size: [6, 6], turn: [0, 0, 45], at: [226, 72], layer: 3}
+      shard1: {rect: '#FFFFFF', size: [6, 6], turn: [0, 0, 45], at: [226, 72], layer: 3}
+      shard2: {rect: '#FFD34E', size: [6, 6], turn: [0, 0, 45], at: [226, 72], layer: 3}
+      shard3: {rect: '#7DBE4E', size: [6, 6], turn: [0, 0, 45], at: [226, 72], layer: 3}
+      shard4: {rect: '#7FDBFF', size: [6, 6], turn: [0, 0, 45], at: [226, 72], layer: 3}
+      shard5: {rect: '#FFFFFF', size: [6, 6], turn: [0, 0, 45], at: [226, 72], layer: 3}
+      shard6: {rect: '#FFD34E', size: [6, 6], turn: [0, 0, 45], at: [226, 72], layer: 3}
+      shard7: {rect: '#7DBE4E', size: [6, 6], turn: [0, 0, 45], at: [226, 72], layer: 3}
+      title: {text: '&lLumaMenu', font-size: 24, color: '#303030', align: center, wrap: 220, lines: 1, at: [226, 50], layer: 2}
+      ch0: {text: '&lM', font-size: 9, color: '#4F8A2B', align: center, wrap: 12, lines: 1, at: [196, 78], layer: 2}
+      ch1: {text: '&lO', font-size: 9, color: '#4F8A2B', align: center, wrap: 12, lines: 1, at: [208, 78], layer: 2}
+      ch2: {text: '&lT', font-size: 9, color: '#4F8A2B', align: center, wrap: 12, lines: 1, at: [220, 78], layer: 2}
+      ch3: {text: '&lI', font-size: 9, color: '#4F8A2B', align: center, wrap: 12, lines: 1, at: [232, 78], layer: 2}
+      ch4: {text: '&lO', font-size: 9, color: '#4F8A2B', align: center, wrap: 12, lines: 1, at: [244, 78], layer: 2}
+      ch5: {text: '&lN', font-size: 9, color: '#4F8A2B', align: center, wrap: 12, lines: 1, at: [256, 78], layer: 2}
+      underline: {rect: '#4F8A2B', size: [2, 1], at: [226, 88], layer: 2}
+      enter: {button: Enter demo, look: theme, tone: primary, size: [96, 22], click: 'page: motion', hint: Enter the motion demo, at: [226, 114], layer: 2}
+      hint: {text: Esc closes, font-size: 7, color: '#8A8A8A', align: center, wrap: 60, lines: 1, at: [226, 131], layer: 2}
+      flash: {rect: '#FFFFFF', size: [560, 320], at: [226, 72], layer: 4}
+  motion:
+    title: Motion demo
+    reach-up: 18
+    elements:
+      panel: {panel: theme, size: [330, 186], header: 24, at: [226, 72], layer: -1}
+      title: {text: '&lMotion demo', color: '@title', align: left, wrap: 160, lines: 1, at: [152, -10]}
+      live-dot: {rect: '#E5484D', size: [5, 5], at: [322, -10]}
+      live: {text: '&lLIVE', font-size: 7, color: '#E5484D', align: left, wrap: 30, lines: 1, at: [343, -10]}
+      close: {button: '×', look: theme, size: [16, 16], click: close, hint: Close, at: [378, -10]}
+      sheen: {rect: '#FFFFFF', size: [36, 1], at: [226, 3], layer: 0.2}
+      ring-a: {rect: '@track', size: [60, 60], turn: [0, 0, 45], at: [128, 56], layer: 0.1}
+      ring-b: {rect: '@accent-light', size: [42, 42], turn: [0, 0, 45], at: [128, 56], layer: 0.2}
+      star: {item: minecraft:nether_star, size: [36, 36], hint: 'Item node: spins; Pulse scales it up', at: [128, 56], layer: 2}
+      orbit:
+        group:
+          o0: {rect: '@accent', size: [4, 4], at: [128, 56], layer: 3}
+          o1: {rect: '@accent-light', size: [4, 4], at: [128, 56], layer: 3}
+          o2: {rect: '@accent-dark', size: [4, 4], at: [128, 56], layer: 3}
+      caption: {text: '&lNative tween', font-size: 10, color: '@accent-text', align: center, wrap: 110, lines: 1, at: [128, 110]}
+      spec-card: {card: theme, size: [104, 104], at: [249, 58], layer: -0.5}
+      spec-label: {text: Spectrum, font-size: 7, color: '@muted', align: left, wrap: 60, lines: 1, at: [233, 15]}
+      bar0: {rect: '@accent-dark', size: [6, 46], at: [213, 52], layer: 0.1}
+      bar1: {rect: '@accent', size: [6, 46], at: [222, 52], layer: 0.1}
+      bar2: {rect: '@accent-light', size: [6, 46], at: [231, 52], layer: 0.1}
+      bar3: {rect: '@accent-dark', size: [6, 46], at: [240, 52], layer: 0.1}
+      bar4: {rect: '@accent', size: [6, 46], at: [249, 52], layer: 0.1}
+      bar5: {rect: '@accent-light', size: [6, 46], at: [258, 52], layer: 0.1}
+      bar6: {rect: '@accent-dark', size: [6, 46], at: [267, 52], layer: 0.1}
+      bar7: {rect: '@accent', size: [6, 46], at: [276, 52], layer: 0.1}
+      bar8: {rect: '@accent-light', size: [6, 46], at: [285, 52], layer: 0.1}
+      sweep: {rect: '#FFFFFF', size: [2, 52], at: [249, 52], layer: 0.3}
+      track: {rect: '@track', size: [84, 4], at: [249, 88], layer: 0.1}
+      fill: {rect: '@accent', size: [84, 4], at: [249, 88], layer: 0.2}
+      percent: {text: '0%', font-size: 8, color: '@accent-text', align: center, wrap: 40, lines: 1, at: [249, 100]}
+      c1:
+        group:
+          card: {card: theme, size: [78, 28], hint: 'Offset: card slides in, feather floats', at: [342, 22], layer: -0.5}
+          icon: {item: minecraft:feather, size: [16, 16], at: [316, 22], layer: 1}
+          name: {text: '&lEasing', color: '@title', align: left, wrap: 50, lines: 1, at: [356, 17]}
+          sub: {text: ease-out, font-size: 7, color: '@muted', align: left, wrap: 50, lines: 1, at: [356, 28]}
+      c2:
+        group:
+          card: {card: theme, size: [78, 28], hint: 'Rotation: the clock turns in a loop', at: [342, 56], layer: -0.5}
+          icon: {item: minecraft:clock, size: [16, 16], at: [316, 56], layer: 1}
+          name: {text: '&lLoop', color: '@title', align: left, wrap: 50, lines: 1, at: [356, 51]}
+          sub: {text: repeat, font-size: 7, color: '@muted', align: left, wrap: 50, lines: 1, at: [356, 62]}
+      c3:
+        group:
+          card: {card: theme, size: [78, 28], hint: 'Scale: the amethyst pulses back and forth', at: [342, 90], layer: -0.5}
+          icon: {item: minecraft:amethyst_shard, size: [16, 16], at: [316, 90], layer: 1}
+          name: {text: '&lBounce', color: '@title', align: left, wrap: 50, lines: 1, at: [356, 85]}
+          sub: {text: ping-pong, font-size: 7, color: '@muted', align: left, wrap: 50, lines: 1, at: [356, 96]}
+      b-pulse:
+        group:
+          btn: {button: Pulse, look: theme, tone: primary, size: [60, 20], click: ['play: motion-pulse', 'sound: block.amethyst_block.chime-0.7-1.3', 'notice: Star pulse'], hint: 'Click: the star scales up and back', at: [104, 136]}
+      b-freeze:
+        group:
+          btn: {button: Freeze, look: theme, tone: normal, size: [56, 20], click: ['stop: motion-spin', 'stop: motion-ring-a', 'stop: motion-ring-b', 'notice: Rotation frozen'], hint: 'Stop the star and diamond spinning (eases back home)', at: [168, 136]}
+      b-resume:
+        group:
+          btn: {button: Resume, look: theme, tone: normal, size: [56, 20], click: ['play: motion-spin', 'play: motion-ring-a', 'play: motion-ring-b', 'notice: Rotation resumed'], hint: Start spinning again, at: [228, 136]}
+      b-replay:
+        group:
+          btn: {button: Replay intro, look: theme, tone: normal, size: [76, 20], click: ['run: lumamenu timeline motion-intro'], hint: 'Close the menu and replay the intro effect (needs lumamenu.admin)', at: [300, 136]}
+      notice: {text: '{notice}', font-size: 7, color: '@accent-text', align: right, wrap: 90, lines: 1, at: [334, 153]}
+    motion:
+      enter: {ticks: 10, curve: ease-out, from: {at: [0, 12], zoom: 0.9, alpha: 51}}
+      leave: {ticks: 6, curve: ease-in, to: {at: [0, -8], zoom: 0.94, alpha: 25.5}}
+      loops:
+        motion-spin: {element: star, turn: {0: [0, 0, 0], 80: [0, 360, 0]}, repeat: forever}
+        motion-ring-a: {element: ring-a, turn: {0: [0, 0, 0], 120: [0, 0, 360]}, repeat: forever}
+        motion-ring-b: {element: ring-b, turn: {0: [0, 0, 0], 90: [0, 0, -360]}, repeat: forever}
+        motion-ring-glow: {element: ring-b, alpha: {0: 255, 40: 89.25}, curve: ease-in-out, repeat: bounce}
+        motion-orbit-0: {element: orbit/o0, at: {0: [44, 0], 5: [38.11, 18], 10: [22, 31.18], 15: [0, 36], 20: [-22, 31.18], 25: [-38.11, 18], 30: [-44, 0], 35: [-38.11, -18], 40: [-22, -31.18], 45: [0, -36], 50: [22, -31.18], 55: [38.11, -18], 60: [44, 0]}, repeat: forever}
+        motion-orbit-1: {element: orbit/o1, at: {0: [-22, 31.18], 5: [-38.11, 18], 10: [-44, 0], 15: [-38.11, -18], 20: [-22, -31.18], 25: [0, -36], 30: [22, -31.18], 35: [38.11, -18], 40: [44, 0], 45: [38.11, 18], 50: [22, 31.18], 55: [0, 36], 60: [-22, 31.18]}, repeat: forever}
+        motion-orbit-2: {element: orbit/o2, at: {0: [-22, -31.18], 5: [0, -36], 10: [22, -31.18], 15: [38.11, -18], 20: [44, 0], 25: [38.11, 18], 30: [22, 31.18], 35: [0, 36], 40: [-22, 31.18], 45: [-38.11, 18], 50: [-44, 0], 55: [-38.11, -18], 60: [-22, -31.18]}, repeat: forever}
+        motion-caption: {element: caption, text: {0: '&lNative tween', 30: '&lFew packets', 60: '&lKeyframes', 90: '&lServer driven', 120: '&lServer driven'}, curve: step, repeat: forever}
+        motion-bar-0: {element: bar0, zoom: {0: [1, 0.18], 10: 1}, curve: ease-in-out, repeat: bounce}
+        motion-bar-1: {element: bar1, zoom: {0: [1, 0.3], 14: 1}, curve: ease-in-out, repeat: bounce}
+        motion-bar-2: {element: bar2, zoom: {0: [1, 0.12], 8: 1}, curve: ease-in-out, repeat: bounce}
+        motion-bar-3: {element: bar3, zoom: {0: [1, 0.25], 12: 1}, curve: ease-in-out, repeat: bounce}
+        motion-bar-4: {element: bar4, zoom: {0: [1, 0.2], 16: 1}, curve: ease-in-out, repeat: bounce}
+        motion-bar-5: {element: bar5, zoom: {0: [1, 0.35], 9: 1}, curve: ease-in-out, repeat: bounce}
+        motion-bar-6: {element: bar6, zoom: {0: [1, 0.15], 13: 1}, curve: ease-in-out, repeat: bounce}
+        motion-bar-7: {element: bar7, zoom: {0: [1, 0.28], 11: 1}, curve: ease-in-out, repeat: bounce}
+        motion-bar-8: {element: bar8, zoom: {0: [1, 0.22], 15: 1}, curve: ease-in-out, repeat: bounce}
+        motion-sweep: {element: sweep, at: {0: [-44, 0], 36: [44, 0]}, repeat: forever}
+        motion-sweep-fade: {element: sweep, alpha: {0: 38.25, 18: 191.25}, curve: ease-in-out, repeat: bounce}
+        motion-fill-scale: {element: fill, zoom: {0: [0.001, 1], 60: 1, 80: 1}, repeat: forever}
+        motion-fill-move: {element: fill, at: {0: [-42, 0], 60: [0, 0], 80: [0, 0]}, repeat: forever}
+        motion-percent: {element: percent, text: {0: '0%', 15: '25%', 30: '50%', 45: '75%', 60: '&l100%', 80: '&l100%'}, curve: step, repeat: forever}
+        motion-c1-in: {element: c1, at: {0: [40, 0], 24: [0, 0]}, curve: ease-out}
+        motion-c2-in: {element: c2, at: {0: [40, 0], 3: [40, 0], 24: [0, 0]}, curve: ease-out}
+        motion-c3-in: {element: c3, at: {0: [40, 0], 6: [40, 0], 24: [0, 0]}, curve: ease-out}
+        motion-feather: {element: c1/icon, at: {0: [0, -2], 20: [0, 2]}, curve: ease-in-out, repeat: bounce}
+        motion-clock: {element: c2/icon, turn: {0: [0, 0, 0], 60: [0, 0, -360]}, repeat: forever}
+        motion-shard: {element: c3/icon, zoom: {0: 0.8, 14: 1.25}, curve: ease-in-out, repeat: bounce}
+        motion-b-pulse-in: {element: b-pulse, at: {0: [0, 18], 3: [0, 18], 26: [0, 0]}, curve: ease-out}
+        motion-b-freeze-in: {element: b-freeze, at: {0: [0, 18], 6: [0, 18], 26: [0, 0]}, curve: ease-out}
+        motion-b-resume-in: {element: b-resume, at: {0: [0, 18], 9: [0, 18], 26: [0, 0]}, curve: ease-out}
+        motion-b-replay-in: {element: b-replay, at: {0: [0, 18], 12: [0, 18], 26: [0, 0]}, curve: ease-out}
+        motion-title: {element: title, alpha: {0: 255, 50: 140.25}, curve: ease-in-out, repeat: bounce}
+        motion-live: {element: live-dot, alpha: {0: 255, 16: 51}, curve: ease-in-out, repeat: bounce}
+        motion-sheen: {element: sheen, at: {0: [-150, 0], 35: [150, 0], 50: [150, 0]}, curve: ease-in-out, repeat: forever}
+        motion-pulse: {element: star, zoom: {0: 1, 4: 1.45, 12: 1}, curve: ease-out, start: play}

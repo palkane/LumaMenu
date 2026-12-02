@@ -1,0 +1,396 @@
+package dev.lumamenu;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+
+/**
+ * Four corner targets determine one scale and the axis offset; units are GUI pixels.
+ *
+ * <p>The top corners are measured on a short probe body that every screen at least 236 high keeps at the Dialog's
+ * preferred Y (header 33 + 30), so its rows sit at a known GUI height; on a taller GUI the player picks a range whose
+ * first corner lands on it ({@link Attempt#RANGES}). The bottom corners on a bottom-pinned body then give the GUI height.
+ * Each player gets a body that fills the screen down to the bottom margin without scrolling
+ * ({@link Frame}).
+ */
+final class Calibration {
+    static final int WIDTH = 452, HEIGHT = 180;
+    /**
+     * Cell sizes per click on one corner, the last being the final precision. After the initial grid, the chosen
+     * cell widens to at most {@link #REFINE_CELLS} cells across (see {@link Attempt#widen}). Clicks are whole units,
+     * so 1 is as fine as it gets: a fourth click adds no precision.
+     */
+    static final Map<Integer, int[]> STEPS = Map.of(2, new int[]{27, 3}, 3, new int[]{32, 8, 1}, 4, new int[]{32, 8, 2, 1});
+    static final int DEFAULT_CLICKS = 3;
+    /** Cells across a refinement grid; 10x10 stays inside the Dialog body budget. */
+    static final int REFINE_CELLS = 10;
+    static final int PROBE_ROWS = 16, PROBE_HEIGHT = PROBE_ROWS * 9;
+    /** GUI Y of probe row 0: body at 63, widget padding 4, hit glyphs 6 below the text top. */
+    static final int PROBE_TOP = 63 + 4 + 6;
+    /** The first (top-left) corner; the others are placed from the scale it shows (see Attempt). */
+    static final List<Point> TARGETS = List.of(new Point(-.45, -.23), new Point(.45, -.23));
+    /** Corners go at most this far out (tan units) and stay {@link #SIDE_ROOM} units from the body centre. */
+    static final double MAX_SIDE = .9, SIDE_ROOM = 210, MAX_DOWN = .35, MIN_TARGET_Y = .05;
+
+    /**
+     * Rows of one player's Dialog body: {@code extra} above the 20-row calibration box (reachable by {@code reach-up}
+     * pages) and {@code trail} below it. The whole body ends at the screen's bottom margin and never scrolls.
+     * {@code screen} 0 is a v3 calibration: the old fixed 20-row body.
+     */
+    record Frame(int screen, int extra, int trail) {
+        static final Frame LEGACY = new Frame(0, 0, 0);
+        /** Kept free between the body and the header so a GUI height misjudged by a pixel or two still fits. */
+        static final int MARGIN = 2;
+        Frame {
+            if (screen != 0 && (screen < 200 || screen > 4000) || extra < 0 || trail < 0 || extra + trail > 400)
+                throw new IllegalArgumentException(Messages.tr("calibration.013"));
+        }
+        /**
+         * The body is 9r+18 high (rows, widget padding, empty button grid) and must fit in screen−38 (header 33,
+         * bottom 5). It is that tall, so the native layout pins it to the bottom; the 20-row box then starts at
+         * GUI y screen−193−9·trail. Trailing rows keep the box near the screen centre as on a 252-high screen.
+         */
+        static Frame of(int screen) { return of(screen, MARGIN); }
+        static Frame of(int screen, int margin) {
+            int rows = Math.max(HitSurface.ROWS, Math.floorDiv(screen - 56 - margin, 9));
+            int trail = Math.clamp(Math.round((screen / 2.0 - 126) / 9), 0, rows - HitSurface.ROWS);
+            return new Frame(screen, rows - HitSurface.ROWS - trail, trail);
+        }
+        int rows() { return extra + HitSurface.ROWS + trail; }
+        /** GUI Y of calibration-box row 0. */
+        int top() { return screen - 193 - 9 * trail; }
+    }
+    /** The calibration mapping in the player's frame. */
+    record Result(Mapping mapping, Frame frame) {}
+
+    record Point(double x, double y) {
+        double distance(Point other) { return Math.hypot(x - other.x, y - other.y); }
+    }
+
+    record Box(int x, int y, int width, int height) {
+        Box {
+            if (x < -1024 || y < -1024 || width < 1 || height < 1
+                || x + width > 2048 || y + height > 2048)
+                throw new IllegalArgumentException(Messages.tr("calibration.012"));
+        }
+        Point center() { return new Point(x + width / 2.0, y + height / 2.0); }
+        boolean contains(int px, int py) {
+            return px >= x && py >= y && px < x + width && py < y + height;
+        }
+    }
+
+    record Mapping(double sx, double sy, double ox, double oy) {
+        Mapping {
+            if (!Double.isFinite(sx) || !Double.isFinite(sy) || !Double.isFinite(ox)
+                || !Double.isFinite(oy) || sx < 10 || sy < 10 || sx > 2000 || sy > 2000
+                || ox < 0 || ox > WIDTH || oy < 0 || oy > HEIGHT)
+                throw new IllegalArgumentException(Messages.tr("calibration.011"));
+        }
+        Point project(Point point) { return new Point(ox + sx * point.x, oy + sy * point.y); }
+        Point cameraPlane(Point point) { return new Point((point.x - ox) / sx, (point.y - oy) / sy); }
+        String key() {
+            return Double.toHexString(sx) + "/" + Double.toHexString(sy) + "/"
+                + Double.toHexString(ox) + "/" + Double.toHexString(oy);
+        }
+    }
+
+    static Mapping fit(List<Point> samples) { return fit(samples, TARGETS); }
+    /**
+     * One scale for both axes: the camera projects GUI pixels squarely (px per tan unit is f·H/2 on both axes), so the
+     * wide X span also steadies Y. Least squares over both targets; a pair whose axes disagree is a missed click.
+     */
+    static Mapping fit(List<Point> samples, List<Point> targets) {
+        Fit fit = fitProbe(samples, targets);
+        return new Mapping(fit.scale, fit.scale, fit.ox, fit.oy);
+    }
+
+    private record Fit(double scale, double ox, double oy) {}
+
+    private static Fit fitProbe(List<Point> samples, List<Point> targets) {
+        if (samples.size() != 2 || targets.size() != 2) throw new IllegalArgumentException(Messages.tr("calibration.010"));
+        Point first = samples.getFirst(), last = samples.getLast();
+        double tx = targets.getLast().x - targets.getFirst().x, ty = targets.getLast().y - targets.getFirst().y;
+        double dx = last.x - first.x, dy = last.y - first.y;
+        // Level targets (same Y) must land level too, within a few units.
+        boolean level = Math.abs(ty) < .05;
+        if (dx <= 0 || (level ? Math.abs(dy - dx / tx * ty) > 3 + .02 * dx
+                : dy * ty <= 0 || Math.abs(dx / tx / (dy / ty) - 1) > .15))
+            throw new IllegalArgumentException(Messages.tr("calibration.003"));
+        double scale = (dx * tx + dy * ty) / (tx * tx + ty * ty);
+        double ox = (first.x + last.x - scale * (targets.getFirst().x + targets.getLast().x)) / 2;
+        double oy = (first.y + last.y - scale * (targets.getFirst().y + targets.getLast().y)) / 2;
+        return new Fit(scale, ox, oy);
+    }
+
+    /**
+     * Four corners, three refinement clicks each, nothing at the centre (the crosshair hides a target there). The top
+     * two are measured on the probe, whose fixed Y gives a rough screen height; the bottom two on a tall body built for
+     * that guess and pinned to the bottom, so where they land gives the exact height. All four X fit one scale (GUI
+     * pixels are square), the bottom pair fixes the frame offset directly.
+     */
+    static final class Attempt {
+        /** Tall-body rows for a guess g: fits without scrolling and stays bottom-pinned for heights g−8..g+13. */
+        static int heightRows(int guess) { return Math.max(PROBE_ROWS, Math.floorDiv(guess - 64, 9)); }
+        private static final int HEIGHT_TRIES = 4;
+        /**
+         * First (top-left) corner of each range. A taller GUI puts the axis further down and spreads the corners wider,
+         * so its corner sits higher and nearer the axis to land on the same probe. Every range uses the 16-row probe,
+         * which keeps its fixed Y on every screen: a range that does not suit the screen only leaves the cross off the
+         * grid, it cannot skew the measured height.
+         */
+        static final List<Point> RANGES = List.of(TARGETS.getFirst(), new Point(-.084, -.281), new Point(-.135, -.45),
+            new Point(-.185, -.616), new Point(-.296, -.986), new Point(-.405, -1.35));
+
+        private final int[] steps;
+        private final List<Point> samples = new ArrayList<>();
+        private final List<Point> targets = new ArrayList<>(List.of(TARGETS.getFirst()));
+        private int range;
+        private int round, tries, tallRows, guess, lowest = 0, highest = Integer.MAX_VALUE;
+        private Box area = new Box(0, 0, WIDTH, PROBE_HEIGHT), bounds = area;
+        private Fit candidate;
+        private Result settled;
+        private boolean complete;
+
+        Attempt() { this(DEFAULT_CLICKS); }
+        /** {@code clicks} per corner: 2, 3 or 4 (see {@link #STEPS}). */
+        Attempt(int clicks) {
+            steps = STEPS.get(clicks);
+            if (steps == null) throw new IllegalArgumentException(Messages.tr("calibration.009"));
+        }
+        int clicks() { return steps.length; }
+        private boolean bottom() { return candidate != null; }
+        int targetIndex() { return samples.size(); }
+        int step() { return steps[round]; }
+        float markerScale() { return .004f / (1 << Math.min(round, 2)); }
+        Point target() { return targets.get(targetIndex()); }
+        /** Dialog body rows of the current step. */
+        int rows() { return bottom() ? tallRows : PROBE_ROWS; }
+        boolean complete() { return complete; }
+        boolean canChangeRange() { return !complete && samples.isEmpty() && round == 0; }
+        String rangeLabel() { return range == 0 ? Messages.tr("calibration.008") : (range + 1) + "/" + RANGES.size(); }
+        void changeRange() {
+            if (!canChangeRange()) throw new IllegalStateException(Messages.tr("calibration.007"));
+            range = (range + 1) % RANGES.size();
+            targets.set(0, RANGES.get(range));
+        }
+        /** The standard probe mapping from the top two corners. */
+        Mapping result() {
+            if (!complete) throw new IllegalStateException(Messages.tr("calibration.006"));
+            return new Mapping(candidate.scale, candidate.scale, candidate.ox, candidate.oy);
+        }
+        Result settled() {
+            if (!complete) throw new IllegalStateException(Messages.tr("calibration.006"));
+            return settled;
+        }
+        String label() {
+            return Messages.tr("calibration.corner." + targetIndex()) + " · " + (targetIndex() + 1) + "/4 · " + (round + 1) + "/" + steps.length;
+        }
+        List<Box> cells() {
+            if (complete) return List.of();
+            List<Box> cells = new ArrayList<>();
+            for (int y = area.y; y < area.y + area.height; y += step())
+                for (int x = area.x; x < area.x + area.width; x += step())
+                    cells.add(new Box(x, y, Math.min(step(), area.x + area.width - x),
+                        Math.min(step(), area.y + area.height - y)));
+            return List.copyOf(cells);
+        }
+        void choose(Box cell) {
+            if (complete || !cells().contains(cell)) throw new IllegalStateException(Messages.tr("calibration.005"));
+            if (round < steps.length - 1) {
+                if (round == 0) bounds = area;
+                area = widen(cell, steps[round + 1]);
+                round++;
+                return;
+            }
+            samples.add(cell.center());
+            round = 0;
+            switch (samples.size()) {
+                case 1 -> {
+                    // The camera axis is within a few units of the body centre 226, so the first X gives the scale.
+                    double scale = (WIDTH / 2.0 - samples.getFirst().x) / -targets.getFirst().x;
+                    if (scale <= 0) throw new IllegalArgumentException(Messages.tr("calibration.003"));
+                    targets.add(new Point(Math.min(MAX_SIDE, SIDE_ROOM / scale), targets.getFirst().y));
+                    area = new Box(0, 0, WIDTH, PROBE_HEIGHT);
+                }
+                case 2 -> {
+                    candidate = fitProbe(samples, targets);
+                    measure((int) Math.round(2 * (PROBE_TOP + candidate.oy)));
+                }
+                case 3 -> area = around(targets.get(3));
+                default -> measured();
+            }
+        }
+        /**
+         * The next grid: the chosen cell plus a margin of finer cells on every side, kept inside this corner's first
+         * grid. A click that slipped into the neighbouring cell still leaves the cross on the next grid.
+         */
+        private Box widen(Box cell, int next) {
+            int margin = Math.max(0, (REFINE_CELLS * next - Math.max(cell.width, cell.height)) / 2);
+            int left = Math.max(bounds.x, cell.x - margin), top = Math.max(bounds.y, cell.y - margin);
+            int right = Math.min(bounds.x + bounds.width, cell.x + cell.width + margin);
+            int bottom = Math.min(bounds.y + bounds.height, cell.y + cell.height + margin);
+            return new Box(left, top, right - left, bottom - top);
+        }
+        /** Bottom corners on a tall body built for {@code guess}; their cells start around where they should land. */
+        private void measure(int guess) {
+            this.guess = guess;
+            tallRows = heightRows(guess);
+            double scale = candidate.scale;
+            double side = Math.min(MAX_SIDE, SIDE_ROOM / scale), down = Math.min(MAX_DOWN, (guess / 2.0 - 24) / scale);
+            if (down < MIN_TARGET_Y) throw new IllegalArgumentException(Messages.tr("calibration.004"));
+            while (targets.size() > 2) targets.removeLast();
+            targets.add(new Point(-side, down));
+            targets.add(new Point(side, down));
+            area = around(targets.get(2));
+        }
+        /** Cells around a bottom target's predicted place on the tall body (the guess may be off by tens of units). */
+        private Box around(Point target) {
+            double x = candidate.ox + candidate.scale * target.x;
+            double y = PROBE_TOP + candidate.oy + candidate.scale * target.y - (guess - 13 - 9 * tallRows);
+            int left = Math.clamp((long) Math.floor(x) - 48, 0, WIDTH - 1);
+            int right = Math.clamp((long) Math.floor(x) + 48, left + 1, WIDTH);
+            int top = Math.clamp((long) Math.floor(y) - 40, 0, 9 * tallRows - 1);
+            int bottom = Math.clamp((long) Math.floor(y) + 40, top + 1, 9 * tallRows);
+            return new Box(left, top, right - left, bottom - top);
+        }
+        /**
+         * The axis sits at GUI PROBE_TOP+oy (top corners) and oy' below tall row 0 (bottom corners), so that body starts
+         * at Y = PROBE_TOP+oy−10−oy', i.e. height = Y+23+9·rows. A body pinned to the header (Y 33, it overflowed) or
+         * left at its preferred Y 63 (it was short) does not show the height: measure the bottom corners again.
+         */
+        private void measured() {
+            double mx = 0, mtx = 0;
+            for (int i = 0; i < 4; i++) { mx += samples.get(i).x / 4; mtx += targets.get(i).x / 4; }
+            double num = 0, den = 0;
+            for (int i = 0; i < 4; i++) {
+                num += (samples.get(i).x - mx) * (targets.get(i).x - mtx);
+                den += (targets.get(i).x - mtx) * (targets.get(i).x - mtx);
+            }
+            double scale = num / den, ox = mx - scale * mtx;
+            if (Math.abs(scale / candidate.scale - 1) > .15) throw new IllegalArgumentException(Messages.tr("calibration.003"));
+            double top = 0, low = 0;
+            for (int i = 0; i < 2; i++) top += (samples.get(i).y - scale * targets.get(i).y) / 2;
+            for (int i = 2; i < 4; i++) low += (samples.get(i).y - scale * targets.get(i).y) / 2;
+            int bodyY = (int) Math.round(PROBE_TOP + top - 10 - low);
+            int screen = bodyY + 23 + 9 * tallRows;
+            // Coarser final cells blur bodyY by about a cell, so a pinned body must not pass for a free one.
+            int slack = steps[steps.length - 1] - 1;
+            boolean overflow = bodyY <= 33 + slack, shortBody = bodyY >= 62 - slack;
+            if (overflow || shortBody) {
+                // Overflowing means the screen is lower than this body needs; a short body, that it is higher.
+                if (overflow) highest = Math.min(highest, screen - 1 + slack);
+                else lowest = Math.max(lowest, screen + 1 - slack);
+                if (++tries >= HEIGHT_TRIES || lowest > highest)
+                    throw new IllegalArgumentException(Messages.tr("calibration.002"));
+                while (samples.size() > 2) samples.removeLast();
+                // A guess covers heights guess−8..guess+13.
+                measure(shortBody || highest - lowest <= 21 ? lowest + 8 : highest - 13);
+                return;
+            }
+            Frame frame = range != 0 && slack > 0 ? Frame.of(screen, 5) : Frame.of(screen);
+            // Both bodies are pinned to the same bottom: tall row r is frame row r − tallRows + 20 + trail.
+            settled = new Result(new Mapping(scale, scale, ox, low + 180 - 9 * tallRows + 9 * frame.trail()), frame);
+            complete = true;
+        }
+    }
+
+    /** Per-player mappings; re-read when the file changes, so servers sharing the data folder see each other's. */
+    static final class Store {
+        private final SharedProperties file;
+        private Map<UUID, Mapping> values = Map.of();
+        private Map<UUID, Frame> frames = Map.of();
+        private final CalibrationPresets presets;
+        /** {@code file} null keeps everything in memory; presets live next to it in calibration-presets.properties. */
+        Store(Path file) throws IOException {
+            this.file = new SharedProperties(file,
+                "LumaMenu calibration v3 (fixed 452x180 body) / v4 (screen extra trail), camera rig", "calibration-");
+            this.presets = new CalibrationPresets(file == null ? null : file.resolveSibling("calibration-presets.properties"));
+            sync();
+        }
+        CalibrationPresets presets() { return presets; }
+        /** Re-reads a changed file; a file another server left unreadable keeps the values already loaded. */
+        private void sync() throws IOException {
+            if (file.refresh()) parse();
+        }
+        private void parse() throws IOException {
+            Map<UUID, Mapping> nextValues = new HashMap<>();
+            Map<UUID, Frame> nextFrames = new HashMap<>();
+            Properties properties = file.properties();
+            try {
+                for (String id : properties.stringPropertyNames()) {
+                    Entry entry = decode(properties.getProperty(id));
+                    if (entry == null) continue;
+                    UUID player = UUID.fromString(id);
+                    nextValues.put(player, entry.mapping());
+                    nextFrames.put(player, entry.frame());
+                }
+            } catch (IllegalArgumentException error) { throw new IOException(Messages.tr("calibration.001"), error); }
+            values = nextValues;
+            frames = nextFrames;
+        }
+        private void quietSync() {
+            try { sync(); } catch (IOException ignored) { /* keep the last good values */ }
+        }
+        Mapping get(UUID player) { quietSync(); return values.get(player); }
+        Frame frame(UUID player) { quietSync(); return frames.getOrDefault(player, Frame.LEGACY); }
+        Collection<Mapping> all() { quietSync(); return List.copyOf(values.values()); }
+        void save(UUID player, Mapping mapping) throws IOException { save(player, mapping, Frame.LEGACY); }
+        void save(UUID player, Mapping mapping, Frame frame) throws IOException {
+            file.put(player.toString(), encode(mapping, frame));
+            try { parse(); }
+            catch (IOException otherServerEntry) {
+                Map<UUID, Mapping> nextValues = new HashMap<>(values);
+                Map<UUID, Frame> nextFrames = new HashMap<>(frames);
+                nextValues.put(player, mapping);
+                nextFrames.put(player, frame);
+                values = nextValues;
+                frames = nextFrames;
+            }
+        }
+        /** The player has no calibration any more (their last preset was deleted). */
+        void remove(UUID player) throws IOException {
+            Map<String, String> change = new HashMap<>();
+            change.put(player.toString(), null);
+            file.putAll(change);
+            try { parse(); }
+            catch (IOException otherServerEntry) {
+                Map<UUID, Mapping> nextValues = new HashMap<>(values);
+                Map<UUID, Frame> nextFrames = new HashMap<>(frames);
+                nextValues.remove(player);
+                nextFrames.remove(player);
+                values = nextValues;
+                frames = nextFrames;
+            }
+        }
+    }
+
+    record Entry(Mapping mapping, Frame frame) {}
+    /** v3 {@code 3 sx sy ox oy} (fixed 20-row body) or v4 {@code 4 sx sy ox oy H extra trail}. */
+    static String encode(Mapping mapping, Frame frame) {
+        Objects.requireNonNull(mapping);
+        Objects.requireNonNull(frame);
+        String base = mapping.sx + " " + mapping.sy + " " + mapping.ox + " " + mapping.oy;
+        return frame.screen() == 0 ? "3 " + base : "4 " + base + " " + frame.screen() + " " + frame.extra() + " " + frame.trail();
+    }
+    /** Null for v1/v2 entries, which must be calibrated again; malformed text throws IllegalArgumentException. */
+    static Entry decode(String value) {
+        String[] fields = value.split(" ");
+        // v1: the old 205-high surface; v2: measured through the spectator view, whose flying FOV
+        // modifier (1.1) the camera rig no longer applies. Both must be calibrated again.
+        if (fields[0].equals("1") || fields[0].equals("2")) return null;
+        // v3: fixed 20-row body; v4: probe-measured screen height and per-player rows.
+        if (!(fields[0].equals("3") && fields.length == 5 || fields[0].equals("4") && fields.length == 8))
+            throw new IllegalArgumentException();
+        return new Entry(new Mapping(Double.parseDouble(fields[1]), Double.parseDouble(fields[2]),
+            Double.parseDouble(fields[3]), Double.parseDouble(fields[4])),
+            fields.length == 5 ? Frame.LEGACY : new Frame(Integer.parseInt(fields[5]), Integer.parseInt(fields[6]),
+                Integer.parseInt(fields[7])));
+    }
+
+    static void atomicReplace(Path temp, Path file) throws IOException {
+        try { Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+        catch (AtomicMoveNotSupportedException error) {
+            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+}

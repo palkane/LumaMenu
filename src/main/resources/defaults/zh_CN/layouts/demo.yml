@@ -1,0 +1,134 @@
+format: 4
+id: demo
+# Hit area 344x126, centred in the Dialog body. The panel and title reach a little beyond it, but stay
+# clear of the top HUD and of the experience bar (about 33 below this canvas on small GUI heights).
+area: [344, 126]
+pages:
+  demo:
+    title: 光幕菜单
+    elements:
+      panel: &panel
+        at: [172, 47]
+        layer: -1
+        group:
+          outline: {frame: '#000000', size: [360, 168]}
+          fill: {rect: '#C6C6C6', size: [358, 166], layer: 0.01}
+          light-top: {rect: '#FFFFFF', size: [356, 2], at: [-1, -82], layer: 0.02}
+          light-left: {rect: '#FFFFFF', size: [2, 164], at: [-178, -1], layer: 0.02}
+          shade-right: {rect: '#555555', size: [2, 164], at: [178, 1], layer: 0.02}
+          shade-bottom: {rect: '#555555', size: [356, 2], at: [1, 82], layer: 0.02}
+          rule-dark: {rect: '#8B8B8B', size: [344, 1], at: [0, -59.5], layer: 0.03}
+          rule-light: {rect: '#FFFFFF', size: [344, 1], at: [0, -58.5], layer: 0.03}
+      title: {text: 光幕菜单, font-size: 10, color: '#404040', at: [172, -24], layer: 1}
+      card:
+        at: [118, 32]
+        layer: 0.5
+        group:
+          dark: {rect: '#8B8B8B', size: [228, 40]}
+          light: {rect: '#FFFFFF', size: [227, 39], at: [0.5, 0.5], layer: 0.01}
+          fill: {rect: '#BDBDBD', size: [226, 38], layer: 0.02}
+      status-label: {text: 状态, color: '#6B6B6B', wrap: 210, lines: 1, align: left, at: [115, 20], layer: 1}
+      status:
+        text: '{status}'
+        color: '#404040'
+        wrap: 210
+        lines: 1
+        align: left
+        at: [115, 38]
+        layer: 1
+      diamond-slot:
+        at: [268, 32]
+        layer: 0.5
+        group: &slot
+          dark: {rect: '#373737', size: [44, 44]}
+          light: {rect: '#FFFFFF', size: [43, 43], at: [0.5, 0.5], layer: 0.01}
+          fill: {rect: '#8B8B8B', size: [42, 42], layer: 0.02}
+      grass-slot:
+        at: [318, 32]
+        layer: 0.5
+        group: *slot
+      diamond:
+        item: minecraft:diamond
+        size: [28, 28]
+        hint: 原版物品
+        at: [268, 32]
+        layer: 2
+      grass:
+        block: minecraft:grass_block
+        size: [22, 22]
+        turn: [20, -30, 0]
+        hint: 立体方块
+        at: [318, 32]
+        layer: 2
+      ping:
+        button: 测试回调
+        look: vanilla
+        size: [108, 22]
+        at: [58, 74]
+        layer: 3
+        hint: 点击按钮任意位置
+        click:
+          - 'sound: UI_BUTTON_CLICK-0.5-1'
+          - 'callback: ping'
+      detail:
+        button: 查看详情
+        look: vanilla
+        size: [108, 22]
+        at: [172, 74]
+        layer: 3
+        click: 'page: detail'
+      coordinates:
+        button: 坐标校验
+        look: vanilla
+        size: [108, 22]
+        at: [286, 74]
+        layer: 3
+        click: 'page: coordinates'
+      calibrate:
+        button: 重新定位
+        look: vanilla
+        size: [165, 22]
+        at: [86.5, 100]
+        layer: 3
+        click: calibrate
+      close:
+        button: 关闭
+        look: vanilla
+        size: [165, 22]
+        at: [257.5, 100]
+        layer: 3
+        click: close
+      hint: {text: 右上角 × 关闭, color: '#6B6B6B', at: [172, 120], layer: 1}
+  detail:
+    title: 详情
+    elements:
+      panel: *panel
+      title: {text: 详情, font-size: 10, color: '#404040', at: [172, -24], layer: 1}
+      card:
+        at: [172, 42]
+        layer: 0.5
+        group:
+          dark: {rect: '#8B8B8B', size: [336, 60]}
+          light: {rect: '#FFFFFF', size: [335, 59], at: [0.5, 0.5], layer: 0.01}
+          fill: {rect: '#BDBDBD', size: [334, 58], layer: 0.02}
+      body:
+        text: 文字、按钮、物品与方块都是只发给你的展示实体，点击由透明 Dialog 接收。换页保留会话并复用缓存，不重新计算坐标。
+        color: '#404040'
+        wrap: 310
+        lines: 4
+        at: [172, 42]
+        layer: 1
+      back:
+        button: 返回
+        look: vanilla
+        size: [165, 22]
+        at: [86.5, 100]
+        layer: 2
+        click: back
+      close:
+        button: 关闭
+        look: vanilla
+        size: [165, 22]
+        at: [257.5, 100]
+        layer: 2
+        click: close

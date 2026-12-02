@@ -1,0 +1,102 @@
+plugins {
+    id 'java'
+}
+
+group = 'dev.lumamenu'
+version = providers.gradleProperty('version').get()
+
+// Offline builds may point at local jars; otherwise the public Paper API and PacketEvents are downloaded.
+def platformClasspath = System.getenv('LUMAMENU_LOCAL_CLASSPATH')
+def packetEvents = System.getenv('LUMAMENU_PACKETEVENTS_JAR')
+repositories {
+    if (!platformClasspath || !packetEvents) {
+        mavenCentral()
+        maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+        maven { url = 'https://repo.codemc.io/repository/maven-releases/' }
+    }
+}
+dependencies {
+    if (platformClasspath) compileOnly files(platformClasspath.split(File.pathSeparator))
+    else compileOnly 'io.papermc.paper:paper-api:26.3.build.273-stable'
+    if (packetEvents) compileOnly files(packetEvents)
+    else compileOnly 'com.github.retrooper:packetevents-spigot:2.14.0'
+    testImplementation files(configurations.compileClasspath)
+}
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = 'UTF-8'
+}
+processResources {
+    inputs.property('version', project.version)
+    filesMatching('plugin.yml') { expand(version: project.version) }
+}
+jar {
+    from(['LICENSE', 'NOTICE']) { into 'META-INF' }
+}
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+tasks.register('menuChecks', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.lumamenu.MenuChecks'
+    systemProperty 'java.awt.headless', 'true'
+}
+// The engine checks run vanilla server code (display transform decomposition), so they need the server jar.
+if (platformClasspath) check.dependsOn menuChecks
+else tasks.named('menuChecks') { doFirst { throw new GradleException('menuChecks needs LUMAMENU_LOCAL_CLASSPATH with the Paper/Leaf 26.3 server jar and its libraries.') } }
+tasks.register('stressChecks', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.lumamenu.StressChecks'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '3g'
+    args providers.gradleProperty('stressData').orElse('').get(),
+        providers.gradleProperty('stressPlayers').orElse('').get(),
+        providers.gradleProperty('stressTicks').orElse('').get()
+}
+test.failOnNoDiscoveredTests = false
+
+sourceSets {
+    nativeCheck
+}
+def clientClasspath = System.getenv('LUMAMENU_CLIENT_CLASSPATH')
+dependencies {
+    if (clientClasspath) nativeCheckImplementation files(clientClasspath.split(File.pathSeparator))
+}
+tasks.register('nativeHitChecks', JavaExec) {
+    dependsOn menuChecks, nativeCheckClasses
+    classpath = sourceSets.nativeCheck.runtimeClasspath
+    mainClass = 'NativeHitChecks'
+    args layout.buildDirectory.dir('native-evidence').get().asFile.absolutePath
+    systemProperty 'java.awt.headless', 'true'
+    systemProperty 'lumamenu.client', System.getenv('LUMAMENU_CLIENT_JAR') ?: ''
+    systemProperty 'lumamenu.assets', System.getenv('LUMAMENU_ASSETS_INDEX') ?: ''
+}
+tasks.named('compileNativeCheckJava') {
+    doFirst {
+        if (!clientClasspath) throw new GradleException('Set LUMAMENU_CLIENT_CLASSPATH to the actual 26.3 client and libraries.')
+    }
+}
+tasks.register('fontWidths', JavaExec) {
+    dependsOn nativeCheckClasses
+    classpath = sourceSets.nativeCheck.runtimeClasspath
+    mainClass = 'FontWidths'
+    doFirst {
+        if (!System.getenv('LUMAMENU_CLIENT_JAR') || !System.getenv('LUMAMENU_ASSETS_INDEX'))
+            throw new GradleException('Set LUMAMENU_CLIENT_JAR (26.3 client jar) and LUMAMENU_ASSETS_INDEX (26.3 asset index JSON with its objects directory).')
+    }
+    args System.getenv('LUMAMENU_CLIENT_JAR') ?: '', System.getenv('LUMAMENU_ASSETS_INDEX') ?: '',
+        file('src/main/resources/font-widths.bin.gz').absolutePath
+}
+tasks.register('layoutDump', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.lumamenu.LayoutDump'
+    systemProperty 'java.awt.headless', 'true'
+    args providers.gradleProperty('dumpLayouts').orElse('').get(), providers.gradleProperty('dumpOut').orElse('').get()
+}

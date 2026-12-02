@@ -1,0 +1,27 @@
+format: 4
+id: calibration-check
+title: Calibration check
+close-with-escape: false
+# Opened by LumaMenu right after a calibration, with the hit-area overlay on: the tinted blocks are where clicks land
+# and should cover each box exactly. "Calibrate again" measures the same preset again. The engine opens this page by its ID,
+# so keep the ID; boxes sit at the canvas corners, edge middles and centre, where a wrong mapping shows most.
+session:
+  notice: Tinted blocks are the real click areas and should cover each box; hover for coordinates
+pages:
+  # Diagnostic page: the boxes must reach the canvas edges, so the frame is as wide as the canvas and grows in height.
+  calibration-check:
+    elements:
+      panel: {panel: theme, size: [468, 236], header: 18, at: [226, 80], layer: -1}
+      title: {text: Calibration check, font-size: 9, color: '@title', at: [226, -29]}
+      tl: {button: TL, look: theme, size: [36, 20], at: [22, 14], click: 'notice: Hit top left'}
+      tc: {button: Top, look: theme, size: [36, 20], at: [226, 14], click: 'notice: Hit top'}
+      tr: {button: TR, look: theme, size: [36, 20], at: [430, 14], click: 'notice: Hit top right'}
+      ml: {button: Left, look: theme, size: [36, 20], at: [22, 80], click: 'notice: Hit left'}
+      mc: {button: Mid, look: theme, size: [36, 20], at: [226, 80], click: 'notice: Hit centre'}
+      mr: {button: Right, look: theme, size: [36, 20], at: [430, 80], click: 'notice: Hit right'}
+      bl: {button: BL, look: theme, size: [36, 20], at: [22, 146], click: 'notice: Hit bottom left'}
+      bc: {button: Low, look: theme, size: [36, 20], at: [226, 146], click: 'notice: Hit bottom'}
+      br: {button: BR, look: theme, size: [36, 20], at: [430, 146], click: 'notice: Hit bottom right'}
+      hint: {text: '{notice}', size: [330, auto], font-size: 8, color: '@muted', at: [226, 47]}
+      done: {button: Looks right, look: theme, tone: primary, size: [90, 18], at: [170, 170], click: close, hint: Keep it and return to the menu}
+      again: {button: Calibrate again, look: theme, size: [90, 18], at: [282, 170], click: calibrate, hint: Measure this preset again if the areas are off}

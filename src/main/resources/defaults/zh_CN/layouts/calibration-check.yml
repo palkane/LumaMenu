@@ -1,0 +1,27 @@
+format: 4
+id: calibration-check
+title: 定位检查
+close-with-escape: false
+# Opened by LumaMenu right after a calibration, with the hit-area overlay on: the tinted blocks are where clicks land
+# and should cover each box exactly. "重新定位" measures the same preset again. The engine opens this page by its ID,
+# so keep the ID; boxes sit at the canvas corners, edge middles and centre, where a wrong mapping shows most.
+session:
+  notice: 彩色半透明块是实际点击区，应与每个方框重合；悬停可看坐标
+pages:
+  # Diagnostic page: the boxes must reach the canvas edges, so the frame is as wide as the canvas and grows in height.
+  calibration-check:
+    elements:
+      panel: {panel: theme, size: [468, 236], header: 18, at: [226, 80], layer: -1}
+      title: {text: 定位检查, font-size: 9, color: '@title', at: [226, -29]}
+      tl: {button: 左上, look: theme, size: [36, 20], at: [22, 14], click: 'notice: 点中了左上'}
+      tc: {button: 上, look: theme, size: [36, 20], at: [226, 14], click: 'notice: 点中了上方'}
+      tr: {button: 右上, look: theme, size: [36, 20], at: [430, 14], click: 'notice: 点中了右上'}
+      ml: {button: 左, look: theme, size: [36, 20], at: [22, 80], click: 'notice: 点中了左侧'}
+      mc: {button: 中, look: theme, size: [36, 20], at: [226, 80], click: 'notice: 点中了中间'}
+      mr: {button: 右, look: theme, size: [36, 20], at: [430, 80], click: 'notice: 点中了右侧'}
+      bl: {button: 左下, look: theme, size: [36, 20], at: [22, 146], click: 'notice: 点中了左下'}
+      bc: {button: 下, look: theme, size: [36, 20], at: [226, 146], click: 'notice: 点中了下方'}
+      br: {button: 右下, look: theme, size: [36, 20], at: [430, 146], click: 'notice: 点中了右下'}
+      hint: {text: '{notice}', size: [330, auto], font-size: 8, color: '@muted', at: [226, 47]}
+      done: {button: 对齐了, look: theme, tone: primary, size: [90, 18], at: [170, 170], click: close, hint: 保存并回到菜单}
+      again: {button: 重新定位, look: theme, size: [90, 18], at: [282, 170], click: calibrate, hint: 不重合时重新测这一个预设}
