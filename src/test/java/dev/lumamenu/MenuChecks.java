@@ -86,6 +86,7 @@ public final class MenuChecks {
         renderer();
         clientInventory();
         clientHud();
+        hudMask();
         lookDown();
         bodyCompaction();
         packetDialogs();
@@ -1162,7 +1163,8 @@ public final class MenuChecks {
         List<LumaMenuApi.Closed> closed = new ArrayList<>();
         Files.writeString(layouts.resolve("demo.yml"), "pages: [broken");
         var handle = engine.open(owner.plugin, client.player, "demo", Map.of("status", "test"), callbacks::add, closed::add);
-        check(host.begins == 1 && host.ends == 0, "camera begins before initial presentation");
+        check(host.begins == 1 && host.ends == 0 && host.masks == 1 && host.unmasks == 0,
+            "camera and HUD mask begin before initial presentation");
         check(handle.active() && renderer.active(client.id), "open uses restored cache even when source YAML is broken");
         int hide = host.hides;
         String stale = clickAt(host.body(client.id), 172, 101);
@@ -1365,7 +1367,8 @@ public final class MenuChecks {
             "warming builds one entry per page in the player's own theme and render mode (" + engine.profileEntries()
                 + " entries, " + engine.pages().size() + " pages, " + engine.compiledPages().size() + " with theme copies)");
         check(host.errors.isEmpty(), "normal navigation/calibration reports no operation failures");
-        check(host.begins == host.ends, "all session cleanup paths end their camera exactly once");
+        check(host.begins == host.ends && host.masks == host.unmasks && host.masks > 0,
+            "all session cleanup paths end their camera and HUD mask exactly once");
         var own = engine.open(owner.plugin, client.player, "demo", Map.of(), callbacks::add, closed::add);
         check(!GsonComponentSerializer.gson().serialize(host.body(client.id)).contains("lumamenu:chrome") && host.corners.getLast(),
             "a page with its own close button gets no Dialog × and keeps Esc off");
@@ -4555,50 +4558,54 @@ public final class MenuChecks {
         } finally { ByteBufHelper.release(buffer); packet.setBuffer(null); }
     }
 
-    /** Experience bar hidden by a creative-told client; the HUD crosshair cut out of action bars while a menu is open. */
+    /** Experience bar hidden by a creative-told client while the camera rig shows a menu. */
     private static void clientHud() throws Exception {
         Client client = new Client();
         List<PacketWrapper<?>> packets = new ArrayList<>();
-        var time = new java.util.concurrent.atomic.AtomicLong();
-        ClientHud hud = new ClientHud((p, packet) -> { serialize(packet); packets.add(packet); }, time::get);
-        check(!hud.hidingCrosshair(client.id) && !hud.creative(client.id), "players without a menu skip action bar decoding");
-        hud.begin(client.player, true, false);
-        check(!hud.hidingCrosshair(client.id) && hud.creative(client.id) && packets.size() == 1
+        ClientHud hud = new ClientHud((p, packet) -> { serialize(packet); packets.add(packet); });
+        check(!hud.creative(client.id), "players without a menu are not creative-told");
+        hud.begin(client.player, true);
+        check(hud.creative(client.id) && packets.size() == 1
             && packets.getFirst() instanceof WrapperPlayServerChangeGameState change
             && change.getReason() == WrapperPlayServerChangeGameState.Reason.CHANGE_GAME_MODE && change.getValue() == 1f,
             "a survival player's client alone is told creative, which draws no experience bar");
         hud.end(client.player);
-        check(!hud.hidingCrosshair(client.id) && !hud.creative(client.id) && packets.size() == 2
+        check(!hud.creative(client.id) && packets.size() == 2
             && ((WrapperPlayServerChangeGameState) packets.get(1)).getValue() == 0f && client.abilityUpdates == 1,
             "closing sends the real game mode and the server's abilities again");
         hud.end(client.player);
         check(packets.size() == 2 && client.abilityUpdates == 1, "a closed HUD is not restored twice");
         client.mode = org.bukkit.GameMode.ADVENTURE;
-        hud.begin(client.player, true, false);
+        hud.begin(client.player, true);
         hud.end(client.player);
         check(packets.size() == 4 && ((WrapperPlayServerChangeGameState) packets.get(3)).getValue() == 2f,
             "adventure players get adventure back");
         for (org.bukkit.GameMode mode : List.of(org.bukkit.GameMode.CREATIVE, org.bukkit.GameMode.SPECTATOR)) {
             client.mode = mode;
-            hud.begin(client.player, true, false);
-            check(!hud.hidingCrosshair(client.id) && !hud.creative(client.id) && packets.size() == 4,
+            hud.begin(client.player, true);
+            check(!hud.creative(client.id) && packets.size() == 4,
                 mode + " players already have no experience bar and are left alone");
             hud.end(client.player);
         }
         client.mode = org.bukkit.GameMode.SURVIVAL;
-        hud.begin(client.player, false, true);
-        check(hud.hidingCrosshair(client.id) && !hud.creative(client.id) && packets.size() == 4,
-            "hide-experience-bar: false sends no game mode, the crosshair is still cut");
+        hud.begin(client.player, false);
+        check(!hud.creative(client.id) && packets.size() == 4, "hide-experience-bar: false sends no game mode");
+        hud.begin(client.player, true);
         hud.forget(client.id);
-        check(!hud.hidingCrosshair(client.id), "quitting forgets the HUD state");
+        check(!hud.creative(client.id), "quitting forgets the HUD state");
         ClientHud broken = new ClientHud((p, packet) -> { throw new IllegalStateException("send failed"); });
-        rejects(() -> broken.begin(client.player, true, true), "game mode send failures are visible");
-        check(!broken.creative(client.id) && !broken.hidingCrosshair(client.id), "a failed open clears both HUD masks");
+        rejects(() -> broken.begin(client.player, true), "game mode send failures are visible");
+        check(!broken.creative(client.id), "a failed open clears the experience mask");
         for (var mode : org.bukkit.GameMode.values())
             serialize(ClientHud.gameMode(mode));
+        hud.begin(client.player, true);
+        client.online = false;
+        int sent = packets.size();
+        hud.end(client.player);
+        check(packets.size() == sent && !hud.creative(client.id), "disconnect discards the HUD without sending packets");
+        client.online = true;
 
-        Component cross = Component.text(ClientHud.CROSSHAIR, net.kyori.adventure.text.format.TextColor.color(ClientHud.CROSSHAIR_COLOR))
-            .font(ClientHud.CROSSHAIR_FONT);
+        Component cross = ClientHud.CROSSHAIR_TEXT;
         Component bar = Component.text("HUD ").append(cross).append(Component.text("100"));
         Component stripped = ClientHud.withoutCrosshair(bar);
         check(PlainTextComponentSerializer.plainText().serialize(stripped).equals("HUD 100")
@@ -4609,35 +4616,156 @@ public final class MenuChecks {
         check(PlainTextComponentSerializer.plainText().serialize(ClientHud.withoutCrosshair(nested)).equals("x"),
             "text inheriting the crosshair font goes too; a child with another font stays");
         Component plain = Component.text("a").append(Component.text("\uE000").font(Key.key("other", "font")));
-        check(ClientHud.withoutCrosshair(plain) == plain, "action bars without the crosshair font are not re-encoded");
-        packets.clear();
-        hud.begin(client.player, false, true);
-        check(hud.actionBar(client.id, bar).equals(stripped), "the active menu hides the incoming crosshair");
-        hud.end(client.player);
-        check(packets.size() == 1 && ((WrapperPlayServerActionBar) packets.getFirst()).getActionBarText().equals(bar),
-            "closing immediately restores the latest composed action bar without duplicating the crosshair");
-        hud.end(client.player);
-        check(packets.size() == 1 && hud.actionBar(client.id, bar) == bar, "closing releases the action bar mask once");
-        hud.begin(client.player, false, true);
-        hud.actionBar(client.id, plain);
-        hud.end(client.player);
-        var restored = ((WrapperPlayServerActionBar) packets.getLast()).getActionBarText();
-        check(ClientHud.withoutCrosshair(restored).compact().equals(plain.compact()),
-            "recent action-bar text without a crosshair survives closing");
-        hud.begin(client.player, false, true);
-        hud.actionBar(client.id, bar);
-        time.addAndGet(java.time.Duration.ofSeconds(3).toNanos());
-        hud.end(client.player);
-        check(((WrapperPlayServerActionBar) packets.getLast()).getActionBarText().equals(cross),
-            "closing restores only the crosshair, not an expired HUD message");
-        hud.begin(client.player, false, true);
-        hud.end(client.player);
-        check(packets.size() == 4 && ((WrapperPlayServerActionBar) packets.getLast()).getActionBarText().equals(cross),
-            "crosshair is restored even if the HUD plugin sent nothing while the menu was open");
-        hud.begin(client.player, false, true);
-        client.online = false;
-        hud.end(client.player);
-        check(packets.size() == 4 && !hud.hidingCrosshair(client.id), "disconnect discards the HUD without sending packets");
+        check(ClientHud.withoutCrosshair(plain) == plain, "action bars without the crosshair font are left as they are");
+    }
+
+    /** Boss bars, sidebar, title, action bar and new chat hidden while a menu is open and given back after it. */
+    private static void hudMask() throws Exception {
+        Object user = new Object();
+        List<PacketWrapper<?>> sent = new ArrayList<>();
+        List<Object> raw = new ArrayList<>(), released = new ArrayList<>();
+        List<Runnable> later = new ArrayList<>();
+        List<Long> delays = new ArrayList<>();
+        var time = new java.util.concurrent.atomic.AtomicLong(1_000_000_000L);
+        HudMask mask = new HudMask(new HudMask.Wire() {
+            public void send(Object u, PacketWrapper<?> packet) { check(u == user, "sends go to the masked user"); serialize(packet); sent.add(packet); }
+            public void sendRaw(Object u, Object buffer) { raw.add(buffer); }
+            public void release(Object buffer) { released.add(buffer); }
+            public void run(Object u, Runnable task) { task.run(); }
+            public void later(Runnable task, long ticks) { later.add(task); delays.add(ticks); }
+            public long nanoTime() { return time.get(); }
+        });
+        java.util.function.LongConsumer ticks = n -> time.addAndGet(n * 50_000_000L);
+        UUID barId = UUID.randomUUID();
+        var add = new WrapperPlayServerBossBar(barId, WrapperPlayServerBossBar.Action.ADD);
+        add.setTitle(Component.text("Boss"));
+        add.setHealth(1f);
+        add.setColor(net.kyori.adventure.bossbar.BossBar.Color.RED);
+        add.setOverlay(net.kyori.adventure.bossbar.BossBar.Overlay.PROGRESS);
+        add.setFlags(EnumSet.of(net.kyori.adventure.bossbar.BossBar.Flag.DARKEN_SCREEN));
+        check(!mask.bossBar(user, add) && !mask.display(user, 1, "side") && !mask.display(user, 0, "list")
+            && !mask.display(user, 2, "below") && mask.showsSidebar(user),
+            "without a menu boss bars and display slots pass and are mirrored");
+        var health = new WrapperPlayServerBossBar(barId, WrapperPlayServerBossBar.Action.UPDATE_HEALTH);
+        health.setHealth(.25f);
+        mask.bossBar(user, health);
+        mask.times(user, 5, 40, 10);
+        mask.subtitle(user, Component.text("sub"));
+        check(!mask.title(user, Component.text("Big")), "titles pass without a menu");
+        check(!mask.hidden(user) && !mask.hiding(user) && !mask.hold(user, "early"), "chat is not held without a menu");
+
+        mask.hide(user, true);
+        check(mask.hidden(user) && mask.hiding(user), "a menu hides the HUD");
+        check(sent.size() == 4 && sent.get(0) instanceof WrapperPlayServerBossBar remove
+                && remove.getAction() == WrapperPlayServerBossBar.Action.REMOVE && remove.getUUID().equals(barId)
+                && sent.get(1) instanceof WrapperPlayServerDisplayScoreboard clear && clear.getPosition() == 1
+                && clear.getScoreName().isEmpty()
+                && sent.get(2) instanceof WrapperPlayServerClearTitles titles && !titles.getReset()
+                && sent.get(3) instanceof WrapperPlayServerActionBar empty
+                && PlainTextComponentSerializer.plainText().serialize(empty.getActionBarText()).isEmpty(),
+            "opening removes the boss bar, empties the sidebar only, clears the title keeping its times and the action bar");
+        mask.hide(user, true);
+        check(sent.size() == 4, "hiding twice sends nothing more");
+
+        var restyle = new WrapperPlayServerBossBar(barId, WrapperPlayServerBossBar.Action.UPDATE_STYLE);
+        restyle.setColor(net.kyori.adventure.bossbar.BossBar.Color.BLUE);
+        restyle.setOverlay(net.kyori.adventure.bossbar.BossBar.Overlay.NOTCHED_10);
+        UUID gone = UUID.randomUUID();
+        var addGone = new WrapperPlayServerBossBar(gone, WrapperPlayServerBossBar.Action.ADD);
+        addGone.setTitle(Component.text("gone"));
+        addGone.setColor(net.kyori.adventure.bossbar.BossBar.Color.WHITE);
+        addGone.setOverlay(net.kyori.adventure.bossbar.BossBar.Overlay.PROGRESS);
+        addGone.setFlags(EnumSet.noneOf(net.kyori.adventure.bossbar.BossBar.Flag.class));
+        check(mask.bossBar(user, restyle) && mask.bossBar(user, addGone)
+                && mask.bossBar(user, new WrapperPlayServerBossBar(gone, WrapperPlayServerBossBar.Action.REMOVE))
+                && mask.display(user, 7, "team") && !mask.display(user, 0, "list2") && mask.display(user, 1, ""),
+            "while hidden boss bar and sidebar packets only update the mirror; other slots pass");
+        mask.objectiveRemoved(user, "team");
+        check(!mask.showsSidebar(user), "a removed objective leaves its display slots");
+        mask.display(user, 1, "side2");
+        ticks.accept(10);
+        mask.actionBar(user, Component.text("old"));
+        check(mask.hold(user, "c1") && mask.hold(user, "c2"), "new chat is held while hidden");
+        mask.say(user, Component.text("own"));
+        check(sent.getLast() instanceof WrapperPlayServerSystemChatMessage own && !own.isOverlay(),
+            "LumaMenu's own messages go out at once");
+
+        sent.clear();
+        mask.show(user);
+        check(!mask.hidden(user) && !mask.hiding(user), "closing shows the HUD again");
+        var restored = sent.stream().filter(WrapperPlayServerBossBar.class::isInstance).map(WrapperPlayServerBossBar.class::cast).toList();
+        check(restored.size() == 1 && restored.getFirst().getAction() == WrapperPlayServerBossBar.Action.ADD
+                && restored.getFirst().getUUID().equals(barId) && restored.getFirst().getHealth() == .25f
+                && restored.getFirst().getColor() == net.kyori.adventure.bossbar.BossBar.Color.BLUE
+                && restored.getFirst().getOverlay() == net.kyori.adventure.bossbar.BossBar.Overlay.NOTCHED_10
+                && restored.getFirst().getFlags().equals(EnumSet.of(net.kyori.adventure.bossbar.BossBar.Flag.DARKEN_SCREEN))
+                && PlainTextComponentSerializer.plainText().serialize(restored.getFirst().getTitle()).equals("Boss"),
+            "the boss bar comes back as last updated; one added and removed meanwhile does not");
+        check(sent.stream().filter(WrapperPlayServerDisplayScoreboard.class::isInstance).map(WrapperPlayServerDisplayScoreboard.class::cast)
+                .map(d -> d.getPosition() + "=" + d.getScoreName()).toList().equals(List.of("1=side2")),
+            "the sidebar comes back with the objective last shown in it");
+        var times = sent.stream().filter(WrapperPlayServerSetTitleTimes.class::isInstance).map(WrapperPlayServerSetTitleTimes.class::cast).toList();
+        int timesAt = sent.indexOf(times.getFirst()), subAt = -1, titleAt = -1;
+        for (int i = 0; i < sent.size(); i++) {
+            if (sent.get(i) instanceof WrapperPlayServerSetTitleSubtitle) subAt = i;
+            if (sent.get(i) instanceof WrapperPlayServerSetTitleText) titleAt = i;
+        }
+        check(times.size() == 1 && times.getFirst().getFadeInTicks() == 0
+                && times.getFirst().getStayTicks() + times.getFirst().getFadeOutTicks() == 45
+                && times.getFirst().getFadeOutTicks() == 10 && timesAt < subAt && subAt < titleAt,
+            "the running title comes back faded in, for the 45 of its 55 ticks still left, after its subtitle");
+        check(later.size() == 1 && delays.getFirst() == 45 + HudMask.TIMES_MARGIN, "its real times are due once it has gone");
+        var bar = sent.stream().filter(WrapperPlayServerActionBar.class::isInstance).map(WrapperPlayServerActionBar.class::cast).toList();
+        check(bar.size() == 1 && PlainTextComponentSerializer.plainText().serialize(bar.getFirst().getActionBarText())
+                .equals("old" + ClientHud.CROSSHAIR), "a fresh action bar comes back with the HUD crosshair");
+        check(raw.equals(List.of("c1", "c2")) && sent.getLast() instanceof WrapperPlayServerActionBar,
+            "held chat goes out in order after the HUD");
+        sent.clear();
+        later.getFirst().run();
+        check(sent.size() == 1 && sent.getFirst() instanceof WrapperPlayServerSetTitleTimes real
+                && real.getFadeInTicks() == 5 && real.getStayTicks() == 40 && real.getFadeOutTicks() == 10,
+            "the real fade times are sent back once the restored title has gone");
+        mask.show(user);
+        check(sent.size() == 1, "showing twice sends nothing");
+
+        mask.hide(user, false);
+        sent.clear();
+        mask.title(user, Component.text("late"));
+        mask.times(user, 1, 2, 3);
+        ticks.accept(3 * 20 + 1);
+        mask.actionBar(user, Component.text("stale"));
+        ticks.accept(41);
+        mask.show(user);
+        check(sent.stream().noneMatch(p -> p instanceof WrapperPlayServerSetTitleText || p instanceof WrapperPlayServerActionBar),
+            "a title over and an action bar gone stale while hidden do not come back; without the crosshair nothing is sent for it");
+        sent.clear();
+        later.clear();
+        mask.hide(user, false);
+        mask.title(user, Component.text("t2"));
+        mask.show(user);
+        check(later.size() == 1, "a title sent while hidden comes back too");
+        mask.title(user, Component.text("newer"));
+        sent.clear();
+        later.getFirst().run();
+        check(sent.isEmpty(), "a newer title keeps its own times");
+
+        mask.hide(user, true);
+        mask.show(user);
+        mask.hide(user, true);
+        check(mask.hidden(user), "reopening right after closing hides again");
+        raw.clear();
+        for (int i = 0; i < HudMask.HOLD_LIMIT; i++) check(mask.hold(user, i), "chat is held up to the limit");
+        check(!mask.hold(user, "over") && raw.size() == HudMask.HOLD_LIMIT && !mask.hold(user, "after"),
+            "past the limit held chat goes out in order and the rest passes");
+        mask.show(user);
+        mask.hide(user, true);
+        check(mask.hold(user, "q1"), "the next menu holds chat again");
+        mask.forget(user);
+        check(released.equals(List.of("q1")) && !mask.hidden(user) && !mask.hiding(user) && !mask.showsSidebar(user),
+            "a closed connection releases held chat unsent and forgets the mirror");
+        int before = sent.size();
+        mask.show(user);
+        check(sent.size() == before, "showing a forgotten connection sends nothing");
     }
 
     private static void clientInventory() throws Exception {
@@ -5839,6 +5967,9 @@ public final class MenuChecks {
         public boolean escapeFooter() { return escapeFooter; }
         public void begin(Player player) { begins++; }
         public void end(Player player) { ends++; }
+        int masks, unmasks;
+        public void mask(Player player) { masks++; }
+        public void unmask(Player player) { unmasks++; }
         public boolean look(Player player, boolean down) { looks.add(down); return down && lookAllowed; }
         Component body(UUID player) { return bodies.get(player); }
         public void requireMain() {}

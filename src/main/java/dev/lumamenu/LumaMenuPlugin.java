@@ -5,12 +5,23 @@ import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.event.UserDisconnectEvent;
+import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
+import com.github.retrooper.packetevents.netty.channel.ChannelHelper;
+import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetSlot;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerWindowItems;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBossBar;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerClearTitles;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDisplayScoreboard;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerScoreboardObjective;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetTitleSubtitle;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetTitleText;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetTitleTimes;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientCustomClickAction;
 import io.papermc.paper.registry.RegistryKey;
@@ -47,6 +58,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
     private Path layouts;
     private ClientInventory inventory;
     private ClientHud hud;
+    private HudMask hudMask;
     private DisplayRenderer renderer;
     private PacketListenerAbstract clickListener;
     private PacketDialogs dialogs;
@@ -121,6 +133,20 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                 PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet));
             hud = new ClientHud((player, packet) ->
                 PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet));
+            hudMask = new HudMask(new HudMask.Wire() {
+                @Override public void send(Object user, com.github.retrooper.packetevents.wrapper.PacketWrapper<?> packet) {
+                    ((User) user).sendPacketSilently(packet);
+                }
+                @Override public void sendRaw(Object user, Object buffer) { ((User) user).sendPacketSilently(buffer); }
+                @Override public void release(Object buffer) { ByteBufHelper.release(buffer); }
+                @Override public void run(Object user, Runnable task) {
+                    ChannelHelper.runInEventLoop(((User) user).getChannel(), task);
+                }
+                @Override public void later(Runnable task, long ticks) {
+                    if (isEnabled()) Bukkit.getScheduler().runTaskLater(LumaMenuPlugin.this, task, ticks);
+                }
+                @Override public long nanoTime() { return System.nanoTime(); }
+            });
             dialogs = new PacketDialogs((id, packet) -> {
                 Player player = Bukkit.getPlayer(id);
                 if (player != null) PacketEvents.getAPI().getPlayerManager().sendPacketSilently(player, packet);
@@ -636,28 +662,64 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT, PacketType.Play.Client.PICK_ITEM,
         PacketType.Play.Client.PICK_ITEM_FROM_BLOCK, PacketType.Play.Client.PICK_ITEM_FROM_ENTITY);
 
+    /** HUD packets {@link HudMask} mirrors or hides; chat ones only matter while a menu hides the HUD. */
+    private static final Set<PacketTypeCommon> HUD_PACKETS = Set.of(PacketType.Play.Server.BOSS_BAR,
+        PacketType.Play.Server.DISPLAY_SCOREBOARD, PacketType.Play.Server.SCOREBOARD_OBJECTIVE,
+        PacketType.Play.Server.SET_TITLE_TEXT, PacketType.Play.Server.SET_TITLE_SUBTITLE,
+        PacketType.Play.Server.SET_TITLE_TIMES, PacketType.Play.Server.CLEAR_TITLES, PacketType.Play.Server.ACTION_BAR,
+        PacketType.Play.Server.SYSTEM_CHAT_MESSAGE, PacketType.Play.Server.CHAT_MESSAGE,
+        PacketType.Play.Server.DISGUISED_CHAT, PacketType.Play.Server.DELETE_CHAT);
+
     private void registerHudGuard() {
-        // Last, so the action bar other plugins composed is what loses the crosshair.
+        // Last, so what is mirrored or held is what other plugins finally send.
         hudGuard = new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
             @Override public void onPacketSend(PacketSendEvent event) {
                 var type = event.getPacketType();
-                if (type != PacketType.Play.Server.ACTION_BAR && type != PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) return;
-                UUID id = event.getUser().getUUID();
-                if (id == null || !hud.hidingCrosshair(id) || event.isCancelled()) return;
-                if (type == PacketType.Play.Server.ACTION_BAR) {
-                    var packet = new WrapperPlayServerActionBar(event);
-                    Component text = packet.getActionBarText(), stripped = hud.actionBar(id, text);
-                    if (stripped == text) return;
-                    packet.setActionBarText(stripped);
+                if (!HUD_PACKETS.contains(type) || event.isCancelled()) return;
+                User user = event.getUser();
+                if (user == null) return;
+                boolean hide = false;
+                if (type == PacketType.Play.Server.BOSS_BAR)
+                    hide = hudMask.bossBar(user, new WrapperPlayServerBossBar(event));
+                else if (type == PacketType.Play.Server.DISPLAY_SCOREBOARD) {
+                    var packet = new WrapperPlayServerDisplayScoreboard(event);
+                    hide = hudMask.display(user, packet.getPosition(), packet.getScoreName());
+                } else if (type == PacketType.Play.Server.SCOREBOARD_OBJECTIVE) {
+                    if (!hudMask.showsSidebar(user)) return;
+                    var packet = new WrapperPlayServerScoreboardObjective(event);
+                    if (packet.getMode() == WrapperPlayServerScoreboardObjective.ObjectiveMode.REMOVE)
+                        hudMask.objectiveRemoved(user, packet.getName());
+                } else if (type == PacketType.Play.Server.SET_TITLE_TEXT)
+                    hide = hudMask.title(user, new WrapperPlayServerSetTitleText(event).getTitle());
+                else if (type == PacketType.Play.Server.SET_TITLE_SUBTITLE)
+                    hudMask.subtitle(user, new WrapperPlayServerSetTitleSubtitle(event).getSubtitle());
+                else if (type == PacketType.Play.Server.SET_TITLE_TIMES) {
+                    var packet = new WrapperPlayServerSetTitleTimes(event);
+                    hudMask.times(user, packet.getFadeInTicks(), packet.getStayTicks(), packet.getFadeOutTicks());
+                } else if (type == PacketType.Play.Server.CLEAR_TITLES)
+                    hudMask.clearTitles(user, new WrapperPlayServerClearTitles(event).getReset());
+                else if (!hudMask.hidden(user)) return;
+                else if (type == PacketType.Play.Server.ACTION_BAR) {
+                    hudMask.actionBar(user, new WrapperPlayServerActionBar(event).getActionBarText());
+                    hide = true;
                 } else {
-                    var packet = new WrapperPlayServerSystemChatMessage(event);
-                    if (!packet.isOverlay()) return;
-                    Component text = packet.getMessage(), stripped = hud.actionBar(id, text);
-                    if (stripped == text) return;
-                    packet.setMessage(stripped);
+                    // Copied before any wrapper reads the event: held chat goes out later exactly as encoded.
+                    Object encoded = event.getFullBufferClone();
+                    if (type == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
+                        var packet = new WrapperPlayServerSystemChatMessage(event);
+                        if (packet.isOverlay()) {
+                            ByteBufHelper.release(encoded);
+                            hudMask.actionBar(user, packet.getMessage());
+                            event.setCancelled(true);
+                            return;
+                        }
+                    }
+                    hide = hudMask.hold(user, encoded);
+                    if (!hide) ByteBufHelper.release(encoded);
                 }
-                event.markForReEncode(true);
+                if (hide) event.setCancelled(true);
             }
+            @Override public void onUserDisconnect(UserDisconnectEvent event) { hudMask.forget(event.getUser()); }
             @Override public void onPacketReceive(PacketReceiveEvent event) {
                 if (!INTERACTIONS.contains(event.getPacketType())) return;
                 UUID id = event.getUser().getUUID();
@@ -705,7 +767,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         @Override public void begin(Player player) {
             if (engine.modded(player)) return;
             inventory.begin(player);
-            try { hud.begin(player, settings.hideExperienceBar(), settings.replaceCrosshair()); }
+            try { hud.begin(player, settings.hideExperienceBar()); }
             catch (RuntimeException error) {
                 inventory.end(player);
                 throw error;
@@ -714,6 +776,14 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         @Override public void end(Player player) {
             try { hud.end(player); }
             finally { inventory.end(player); }
+        }
+        @Override public void mask(Player player) {
+            User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
+            if (user != null) hudMask.hide(user, settings.replaceCrosshair());
+        }
+        @Override public void unmask(Player player) {
+            User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
+            if (user != null && player.isOnline()) hudMask.show(user);
         }
         @Override public boolean look(Player player, boolean down) { return down; }
         @Override public void requireMain() {
@@ -734,7 +804,12 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             dialogs.show(player.getUniqueId(), PacketDialogs.menu(body, exit, bodyWidth, close, escape));
         }
         @Override public void hide(Player player) { dialogs.hide(player.getUniqueId()); }
-        @Override public void message(Player player, String text) { player.sendMessage(Component.text(text)); }
+        /** While a menu hides the HUD, LumaMenu's own messages skip the chat hold. */
+        @Override public void message(Player player, String text) {
+            User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
+            if (user != null && hudMask.hiding(user)) hudMask.say(user, Component.text(text));
+            else player.sendMessage(Component.text(text));
+        }
         @Override public void command(Player player, String command) {
             player.performCommand(command.startsWith("/") ? command.substring(1) : command);
         }

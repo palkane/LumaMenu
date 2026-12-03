@@ -35,6 +35,12 @@ final class MenuEngine implements LumaMenuApi {
         default void begin(Player player) {}
         default void end(Player player) {}
         /**
+         * The whole menu, calibration included (with or without the client mod, across camera-rig hand-overs): the
+         * client's HUD and new chat are hidden ({@link HudMask}) until {@link #unmask}.
+         */
+        default void mask(Player player) {}
+        default void unmask(Player player) {}
+        /**
          * Eyes in water or lava: the vanilla client then scales the FOV down (by its "FOV effects" setting), so the
          * calibrated screen mapping no longer fits.
          */
@@ -518,7 +524,10 @@ final class MenuEngine implements LumaMenuApi {
         sessions.put(player.getUniqueId(), session);
         if (!takeover) displays.settle(player);
         try {
-            if (!takeover) host.begin(player);
+            if (!takeover) {
+                host.mask(player);
+                host.begin(player);
+            }
             present(session, true);
             events(session, target.openEvents());
             if (timeline != null) playing(session, timeline, Animator.ENTER_DELAY);
@@ -651,7 +660,7 @@ final class MenuEngine implements LumaMenuApi {
         session.slot = slot;
         sessions.put(player.getUniqueId(), session);
         displays.settle(player);
-        try { host.begin(player); presentCalibration(session); }
+        try { host.mask(player); host.begin(player); presentCalibration(session); }
         catch (RuntimeException error) {
             close(player, Reason.ERROR, true);
             throw error;
@@ -1390,6 +1399,8 @@ final class MenuEngine implements LumaMenuApi {
         detach(session);
         Runnable end = () -> {
             try { host.end(player); }
+            catch (RuntimeException error) { host.failure(error); }
+            try { host.unmask(player); }
             catch (RuntimeException error) { host.failure(error); }
             left(player);
         };
