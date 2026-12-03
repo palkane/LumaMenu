@@ -87,6 +87,7 @@ public final class MenuChecks {
         renderer();
         clientInventory();
         clientHud();
+        clientBody();
         hudMask();
         lookDown();
         bodyCompaction();
@@ -4636,6 +4637,41 @@ public final class MenuChecks {
             packet.read();
             if (ByteBufHelper.readableBytes(buffer) != 0) throw new AssertionError("unconsumed wire payload");
         } finally { ByteBufHelper.release(buffer); packet.setBuffer(null); }
+    }
+
+    /** The body held still on the client while the camera is off the player, so it cannot sink into water unseen. */
+    private static void clientBody() throws Exception {
+        Client client = new Client();
+        List<PacketWrapper<?>> packets = new ArrayList<>();
+        ClientBody body = new ClientBody((p, packet) -> { serialize(packet); packets.add(packet); },
+            p -> new WrapperPlayServerUpdateAttributes.Property(com.github.retrooper.packetevents.protocol.attribute.Attributes.GRAVITY, .08, List.of()));
+        body.begin(client.player);
+        check(body.held(client.id) && packets.size() == 2
+            && packets.get(0) instanceof WrapperPlayServerEntityVelocity velocity
+            && velocity.getEntityId() == 4321 && velocity.getVelocity().equals(com.github.retrooper.packetevents.util.Vector3d.zero())
+            && packets.get(1) instanceof WrapperPlayServerUpdateAttributes zero && zero.getEntityId() == 4321
+            && zero.getProperties().size() == 1 && zero.getProperties().getFirst().getValue() == 0
+            && zero.getProperties().getFirst().getModifiers().isEmpty(),
+            "opening stops the body and gives the client alone zero gravity");
+        body.end(client.player);
+        check(!body.held(client.id) && packets.size() == 3
+            && packets.get(2) instanceof WrapperPlayServerUpdateAttributes real
+            && real.getProperties().getFirst().getValue() == .08,
+            "closing sends the server's gravity again");
+        body.end(client.player);
+        check(packets.size() == 3, "a released body is not restored twice");
+        body.begin(client.player);
+        client.online = false;
+        body.end(client.player);
+        check(packets.size() == 5 && !body.held(client.id), "disconnect discards the hold without sending packets");
+        client.online = true;
+        body.begin(client.player);
+        body.forget(client.id);
+        check(!body.held(client.id), "quitting forgets the hold");
+        ClientBody broken = new ClientBody((p, packet) -> { throw new IllegalStateException("send failed"); }, p -> null);
+        rejects(() -> broken.begin(client.player), "body send failures are visible");
+        check(!broken.held(client.id), "a failed open clears the hold");
+        for (var operation : org.bukkit.attribute.AttributeModifier.Operation.values()) ClientBody.operation(operation);
     }
 
     /** Experience bar hidden by a creative-told client while the camera rig shows a menu. */
