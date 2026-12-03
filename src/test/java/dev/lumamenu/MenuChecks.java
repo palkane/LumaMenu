@@ -80,6 +80,7 @@ public final class MenuChecks {
         forms();
         escapes();
         grids();
+        themedGridBackground();
         themes();
         playerThemes();
         text();
@@ -3310,6 +3311,43 @@ public final class MenuChecks {
     }
 
     /** Grids over a Skript collection: loading, entry actions, edit-mode saving and fixed item grids. */
+    private static void themedGridBackground() throws Exception {
+        Path dir = Files.createTempDirectory(root, "grid-theme-"), layouts = dir.resolve("layouts");
+        Files.createDirectories(layouts);
+        for (String theme : List.of("rift", "parchment")) {
+            Path images = Files.createDirectories(dir.resolve("images/theme/" + theme));
+            for (String corner : List.of("tl", "tr"))
+                Files.copy(Path.of("src/test/fixtures/images/theme/" + theme + "/corner-" + corner + ".png"),
+                    images.resolve("corner-" + corner + ".png"), StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.copy(Path.of("src/test/fixtures/themes.yml"), dir.resolve("themes.yml"), StandardCopyOption.REPLACE_EXISTING);
+        String grid = """
+            format: 4
+            id: g
+            collections: {s: {external: true}}
+            pages:
+              g:
+                elements: {}
+                grids:
+                  s: {collection: s, slots: 2, columns: 2, at: [176, 90], step: [100, 30], size: [90, 24], background: 'theme/{theme}/corner-tl.png', empty-background: 'theme/{theme}/corner-tr.png', icon-at: [-30, 0], icon-size: 14, text-x: -18}
+            """;
+        Files.writeString(layouts.resolve("g.yml"), grid);
+        var pages = Layouts.load(layouts, ImageCatalog.scan(dir.resolve("images")));
+        java.util.function.BiFunction<String, String, Layouts.Visual> v = (page, id) -> pages.get(page).visuals().stream()
+            .filter(x -> x.id().equals(id)).findFirst().orElseThrow();
+        check(pages.get("g").visuals().stream().filter(x -> x.id().startsWith("s/0/")).count() == 6
+                && v.apply("g", "s/0/base").visibleIf().equals(List.of("{grid:s:0:filled}"))
+                && v.apply("g", "s/0/empty").visibleIf().equals(List.of("{grid:s:0:vacant}")),
+            "a grid with empty-background shows one picture for used slots and another for empty ones");
+        check(v.apply("g", "s/1/base").itemModel().equals("images/theme/rift/corner-tl.png")
+                && v.apply("g~parchment", "s/1/base").itemModel().equals("images/theme/parchment/corner-tl.png")
+                && v.apply("g~parchment", "s/1/empty").itemModel().equals("images/theme/parchment/corner-tr.png"),
+            "{theme} in a grid background path is the theme each page copy is compiled for");
+        Files.writeString(layouts.resolve("g.yml"), grid.replace("background: 'theme/{theme}/corner-tl.png'", "background: theme"));
+        rejects(() -> Layouts.load(layouts, ImageCatalog.scan(dir.resolve("images"))),
+            "empty-background needs an image background");
+    }
+
     private static void grids() throws Exception {
         Path dir = Files.createTempDirectory(root, "grids-"), layouts = dir.resolve("layouts");
         Files.createDirectories(layouts);

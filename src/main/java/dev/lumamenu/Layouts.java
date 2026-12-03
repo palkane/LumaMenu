@@ -695,7 +695,8 @@ final class Layouts {
     }
 
     /**
-     * Page {@code grids}: per slot a background image, two item-display icons (item model, flat image) and two labels
+     * Page {@code grids}: per slot a background image (with {@code empty-background}, one for used and one for empty
+     * slots; {@code {theme}} in either path is the theme being compiled), two item-display icons (item model, flat image) and two labels
      * (beside an icon, or centred), all driven at presentation by {@code grid:<id>:<slot>:*} values and show-if; one
      * click area per slot runs {@code slot: <grid> <slot>}. Slots fill rows left to right, rows downwards.
      */
@@ -708,8 +709,9 @@ final class Layouts {
         for (String gridId : section.getKeys(false)) {
             checkId(gridId);
             ConfigurationSection grid = section(section, gridId, true);
-            keys(grid, Set.of("collection", "items", "slots", "columns", "at", "step", "size", "background", "icon-at",
-                "icon-size", "model-size", "text-x", "color", "empty-label", "empty-click", "unknown-label"));
+            keys(grid, Set.of("collection", "items", "slots", "columns", "at", "step", "size", "background",
+                "empty-background", "icon-at", "icon-size", "model-size", "text-x", "color", "empty-label", "empty-click",
+                "unknown-label"));
             String collection = required(grid, "collection");
             if (!template.collections().containsKey(collection))
                 throw new IllegalArgumentException(Messages.tr("layouts.077", page, collection));
@@ -733,7 +735,11 @@ final class Layouts {
             String background = required(grid, "background");
             Themes.Theme theme = catalog.theme();
             boolean themed = background.equals("theme");
-            var backgroundImage = themed ? null : catalog.resolve(background);
+            // An image path may name the theme being compiled as {theme}, so each theme copy gets its own picture.
+            var backgroundImage = themed ? null : catalog.resolve(background.replace("{theme}", theme.name()));
+            var emptyImage = grid.contains("empty-background")
+                ? catalog.resolve(required(grid, "empty-background").replace("{theme}", theme.name())) : null;
+            if (themed && emptyImage != null) throw new IllegalArgumentException(Messages.tr("layouts.112", gridId));
             int color = color(Themes.resolve(grid.getString("color", themed ? "@text" : "#343537"), theme));
             boolean vanillaEntries = false;
             for (Entry entry : template.entries().values()) {
@@ -763,7 +769,12 @@ final class Layouts {
                     new Themed(prefix + "/empty", base[0], base[1], 0, w, h, 8, theme, empty).border("", w, h, "slot-empty");
                     used.forEach(v -> visuals.add(v.when(filled)));
                     empty.forEach(v -> visuals.add(v.when(vacant)));
-                } else visuals.add(picture(prefix + "/base", backgroundImage, base[0], base[1], 0, w, h, 8));
+                } else if (emptyImage == null) visuals.add(picture(prefix + "/base", backgroundImage, base[0], base[1], 0, w, h, 8));
+                else {
+                    // Used and empty slots look different, as with the theme background.
+                    visuals.add(picture(prefix + "/base", backgroundImage, base[0], base[1], 0, w, h, 8).when(key.apply("filled")));
+                    visuals.add(picture(prefix + "/empty", emptyImage, base[0], base[1], 0, w, h, 8).when(key.apply("vacant")));
+                }
                 visuals.add(visual(prefix + "/item", "item", icon[0], icon[1], .01, modelSize, modelSize, 8, 0xFFFFFF,
                     "", "minecraft:paper", key.apply("item"), 0, 0, 0, 1, 1, 1).inInventoryPose().when(key.apply("has-item")));
                 // Entry pictures drawn as glyphs need no item display unless some entry names a vanilla texture.
