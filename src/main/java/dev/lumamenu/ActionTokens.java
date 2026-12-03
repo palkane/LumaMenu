@@ -9,8 +9,12 @@ import java.util.*;
 /** A published page grants one action, for one UUID, once. */
 final class ActionTokens {
     static final class Page {
-        final UUID nonce = UUID.randomUUID();
+        final UUID nonce;
         private final List<Runnable> actions = new ArrayList<>();
+        Page() { this(UUID.randomUUID()); }
+        private Page(UUID nonce) { this.nonce = nonce; }
+        /** The same nonce with no actions bound yet: for presenting again a Dialog the client already shows. */
+        Page renewed() { return new Page(nonce); }
         ClickEvent bind(Runnable action) {
             int index = actions.size();
             actions.add(action);
@@ -21,6 +25,8 @@ final class ActionTokens {
     private final Map<UUID, Page> pages = new HashMap<>();
     void publish(UUID player, Page page) { pages.put(player, page); }
     void remove(UUID player) { pages.remove(player); }
+    /** The page still waiting for this player's click; null once one was taken or the page was withdrawn. */
+    Page published(UUID player) { return pages.get(player); }
     Runnable take(UUID player, String identifier) {
         String[] parts = identifier.split("/", -1);
         Page page = pages.get(player);

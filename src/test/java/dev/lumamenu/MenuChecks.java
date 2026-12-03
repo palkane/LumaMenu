@@ -1191,6 +1191,21 @@ public final class MenuChecks {
         handle.update(Map.of("status", "changed"));
         check(packets.stream().filter(WrapperPlayServerEntityMetadata.class::isInstance).count() == metadataBefore,
             "repeating the same text value sends no display metadata");
+        String inFlight = clickAt(host.body(client.id), 58, 101);
+        int dialogs = host.corners.size();
+        var beforeTyping = engine.stamp(client.id);
+        for (String typed : List.of("t", "ty", "typ", "typing")) handle.update(Map.of("status", typed));
+        check(host.corners.size() == dialogs && engine.stamp(client.id).sameDialog(beforeTyping)
+                && !engine.stamp(client.id).equals(beforeTyping),
+            "value-only updates keep the Dialog on the client (no resend, same nonce) but still advance the stamp");
+        engine.click(client.player, inFlight);
+        check(callbacks.size() == 2 && callbacks.getLast().value().equals("ping"),
+            "a click sent from the Dialog before several text updates still runs");
+        engine.click(client.player, inFlight);
+        check(callbacks.size() == 2, "the kept token is still used once");
+        handle.update(Map.of("status", "after click"));
+        check(host.corners.size() == dialogs + 1 && !engine.stamp(client.id).sameDialog(beforeTyping),
+            "once its token is taken the menu gets a fresh Dialog with a new nonce");
         rejects(() -> engine.reload(layouts), "bad YAML rejects reload");
         check(handle.active() && Arrays.equals(before, Files.readAllBytes(dir.resolve("cache.json.gz"))),
             "failed reload retains live menu and previous disk cache");
@@ -3591,8 +3606,9 @@ public final class MenuChecks {
         check("b".equals(handle.page()) && host.messages.getLast().equals("open b") && !host.corners.getLast(),
             "navigation fires the target open event and honours page corner-close");
         int shows = host.corners.size();
-        check(engine.refresh(client.player) && host.corners.size() == shows + 1 && "b".equals(handle.page())
-            && host.messages.stream().filter("open b"::equals).count() == 1, "refresh re-presents without firing open events");
+        check(engine.refresh(client.player) && host.corners.size() == shows && "b".equals(handle.page())
+            && host.messages.stream().filter("open b"::equals).count() == 1,
+            "refresh with nothing changed keeps the shown Dialog and fires no open events");
         click.accept(100, 50);
         check("a".equals(handle.page()), "back returns to the previous page");
         int hidesBefore = host.hides, scheduledBefore = host.scheduled.size();

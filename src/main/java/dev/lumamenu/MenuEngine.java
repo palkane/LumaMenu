@@ -142,7 +142,23 @@ final class MenuEngine implements LumaMenuApi {
     static int inputLines(int maxLength) {
         return maxLength > SINGLE_LINE_INPUT ? Math.clamp((maxLength + 31) / 32, 2, 8) : 0;
     }
-    record Stamp(UUID session, UUID page) {}
+    /**
+     * The menu Dialog last shown ({@code page}, its token nonce) and the presentation count: an action chain stops
+     * after a handler presented the menu again even when its Dialog stayed on the client unchanged.
+     */
+    record Stamp(UUID session, UUID page, long presented) {
+        boolean sameDialog(Stamp other) {
+            return other != null && session.equals(other.session) && page.equals(other.page);
+        }
+    }
+    /** The menu Dialog as sent, minus the actions behind its tokens. */
+    private record Shown(ActionTokens.Page actions, Component body, ClickEvent exit, Close close, boolean escape) {
+        boolean same(Shown other) {
+            return other != null && actions.nonce.equals(other.actions.nonce) && close == other.close
+                && escape == other.escape && exit.equals(other.exit) && body.equals(other.body);
+        }
+    }
+    private long presentations;
     private final Plugin plugin;
     private final Host host;
     private final DisplayRenderer displays;
@@ -792,7 +808,6 @@ final class MenuEngine implements LumaMenuApi {
         Layouts.Page page = page(session.player, shown(session));
         if (!session.busy && page.collections().entrySet().stream().anyMatch(e -> !e.getValue().external()
                 && !session.lists().containsKey(e.getKey()))) load(session, page);
-        ActionTokens.Page actions = new ActionTokens.Page();
         MenuVariables values = session.variables();
         Set<Integer> hiddenControls = new TreeSet<>(), hiddenVisuals = new TreeSet<>();
         for (int i = 0; i < page.controls().size(); i++)
@@ -807,7 +822,9 @@ final class MenuEngine implements LumaMenuApi {
                 Layouts.Page moved = page.moved(shifts);
                 return new Placed(moved, MenuCache.prepare(moved, mapping, session.mode), new HashMap<>());
             });
-        Map<Integer, ClickEvent> clicks = new HashMap<>();
+        UUID id = session.player.getUniqueId();
+        boolean overlay = session.overlay || debug.contains(id);
+        Map<Integer, Layouts.Control> acting = new LinkedHashMap<>();
         Map<Integer, String> tips = new HashMap<>();
         Set<Integer> allowed = new HashSet<>();
         for (int i = 0; i < page.controls().size(); i++) {
@@ -815,32 +832,20 @@ final class MenuEngine implements LumaMenuApi {
             if (hiddenControls.contains(i) || !permitted(session.player, control.permission())) continue;
             allowed.add(i);
             String tip = values.apply(control.tooltip());
-            if (session.overlay || debug.contains(session.player.getUniqueId())) {
+            if (overlay) {
                 var box = (placed == null ? page : placed.page()).controls().get(i).box();
                 tip = Messages.tr("menu-engine.024", control.id(), box.x(), (box.x() + box.width() - 1), box.y(), (box.y() + box.height() - 1), (control.clickable() && control.acts() ? "" : Messages.tr("menu-engine.045")), (tip.isEmpty() ? "" : "\n" + tip));
             }
             tips.put(i, tip);
-            if (!control.clickable() || !control.acts()) continue;
-            clicks.put(i, actions.bind(() -> {
-                session.check();
-                // Collections are loading or saving: ignore the click but hand out fresh tokens.
-                if (session.busy) { present(session, false); return; }
-                if (!permitted(session.player, control.permission())) throw new IllegalStateException(Messages.tr("menu-engine.023"));
-                clickSound(session, control);
-                if (control.gesture()) gesture(session, control);
-                else execute(session, control, control.actions(), values);
-            }));
+            if (control.clickable() && control.acts()) acting.put(i, control);
         }
-        ClickEvent exit = actions.bind(session::close);
         var cached = placed == null ? entry(session.player, mapping, page, session.mode, session.down) : null;
         var prepared = placed == null ? cached.prepared() : placed.prepared();
         if (entities) displays.show(session.player, prepared, values, session.mode, session.down, hiddenVisuals,
-            clients.screen(session.player.getUniqueId()), host.cinematic(session.player) ? page.cinematic() : null,
+            clients.screen(id), host.cinematic(session.player) ? page.cinematic() : null,
             session.timeline != null && session.timeline.page.equals(Themes.base(page.id())) ? session.timeline.plan(page) : Animations.plan(page),
             mapping);
         else displays.move(session.player, prepared, values, hiddenVisuals);
-        tokens.publish(session.player.getUniqueId(), actions);
-        stamps.put(session.player.getUniqueId(), new Stamp(session.id, actions.nonce));
         boolean corner = page.cornerClose(host.cornerClose());
         boolean escape = page.closeWithEscape(host.closeWithEscape());
         // A page that offers this player its own close control needs no Dialog "×" (Esc stays off as well).
@@ -857,7 +862,7 @@ final class MenuEngine implements LumaMenuApi {
         // waits for clickable controls; hover-only areas there just lose their tooltip.
         boolean low = allowed.stream().anyMatch(index -> surface.stream()
             .anyMatch(patch -> patch.control() == index && patch.row() >= footerRows));
-        boolean lowClick = clicks.keySet().stream().anyMatch(index -> surface.stream()
+        boolean lowClick = acting.keySet().stream().anyMatch(index -> surface.stream()
             .anyMatch(patch -> patch.control() == index && patch.row() >= footerRows));
         Close close = !corner ? Close.NATIVE : escape && host.escapeFooter() && !lowClick ? Close.HIDDEN : Close.CORNER;
         if (close == Close.NATIVE && low)
@@ -865,7 +870,7 @@ final class MenuEngine implements LumaMenuApi {
         int rows = close.footer() ? footerRows
             : HitSurface.usableRows(page.surfaceRows(), page.surfaceOriginY(), false);
         // reach-up rows above this player's frame are off the Dialog body and stay unclickable.
-        var frame = frame(session.player.getUniqueId());
+        var frame = frame(id);
         int from = HitSurface.firstRow(page.surfaceOriginY(), frame);
         // When row `from` is the body's first line, areas just above it are lifted into the widget's top margin.
         boolean first = Math.floorDiv(page.surfaceOriginY(), 9) + from + frame.extra() == 0;
@@ -874,14 +879,39 @@ final class MenuEngine implements LumaMenuApi {
             : List.<HitSurface.Lift>of();
         // The client mod reports every GUI size change itself; old fixed-body calibrations carry no height to compare.
         String noticeText = host.screenNotice();
-        var notice = noticeText.isEmpty() || frame.screen() == 0 || clients.screen(session.player.getUniqueId()) != null
+        var notice = noticeText.isEmpty() || frame.screen() == 0 || clients.screen(id) != null
             ? null : HitSurface.notice(noticeText, frame);
-        // Every body is as wide as the calibration probe's; a narrower canvas is padded to its place in the line.
-        host.show(session.player, HitSurface.frame(HitSurface.bind(surface,
-            lifts, clicks, tips, allowed, from, rows, page.surfaceOriginX(), page.surfaceAdvance(), HitSurface.ADVANCE,
-            chrome ? hit.chrome() : null, exit, session.overlay || debug.contains(session.player.getUniqueId())),
-            page.surfaceOriginY(), from, rows, HitSurface.ADVANCE, close.footer(), frame, notice),
-            exit, HitSurface.BODY_WIDTH, close, escape);
+        java.util.function.Function<ActionTokens.Page, Shown> build = actions -> {
+            Map<Integer, ClickEvent> clicks = new HashMap<>();
+            acting.forEach((index, control) -> clicks.put(index, actions.bind(() -> {
+                session.check();
+                // Collections are loading or saving: ignore the click but hand out fresh tokens.
+                if (session.busy) { present(session, false); return; }
+                if (!permitted(session.player, control.permission())) throw new IllegalStateException(Messages.tr("menu-engine.023"));
+                clickSound(session, control);
+                if (control.gesture()) gesture(session, control);
+                else execute(session, control, control.actions(), values);
+            })));
+            ClickEvent exit = actions.bind(session::close);
+            // Every body is as wide as the calibration probe's; a narrower canvas is padded to its place in the line.
+            Component body = HitSurface.frame(HitSurface.bind(surface, lifts, clicks, tips, allowed, from, rows,
+                page.surfaceOriginX(), page.surfaceAdvance(), HitSurface.ADVANCE, chrome ? hit.chrome() : null, exit,
+                overlay), page.surfaceOriginY(), from, rows, HitSurface.ADVANCE, close.footer(), frame, notice);
+            return new Shown(actions, body, exit, close, escape);
+        };
+        // Only values changed and the client still shows this menu's Dialog with unused tokens: if the Dialog comes out
+        // the same, it is not sent again and keeps its nonce, so a click already on its way (typing text refreshes
+        // every tick) still counts. New actions are bound to the same token indices with the current values.
+        Shown last = session.shown;
+        Shown next = !entities && last != null && tokens.published(id) == last.actions()
+            ? build.apply(last.actions().renewed()) : null;
+        boolean resend = next == null || !next.same(last);
+        if (resend) next = build.apply(new ActionTokens.Page());
+        tokens.publish(id, next.actions());
+        stamps.put(id, new Stamp(session.id, next.actions().nonce, ++presentations));
+        session.shown = next;
+        if (!resend) return;
+        host.show(session.player, next.body(), next.exit(), HitSurface.BODY_WIDTH, close, escape);
         session.escape = close == Close.CORNER && escape;
         session.grace = ESCAPE_GRACE_TICKS;
     }
@@ -1315,7 +1345,8 @@ final class MenuEngine implements LumaMenuApi {
             presentCalibration(session);
         }) : null;
         tokens.publish(session.player.getUniqueId(), actions);
-        stamps.put(session.player.getUniqueId(), new Stamp(session.id, actions.nonce));
+        stamps.put(session.player.getUniqueId(), new Stamp(session.id, actions.nonce, ++presentations));
+        session.shown = null;
         // Calibration has no Dialog "×" and no Esc: it ends by finishing, or by the usual teleport/damage/quit cleanup.
         host.show(session.player, HitSurface.body(hits, null, debug.contains(session.player.getUniqueId()),
                 session.attempt.rows(), range, session.attempt.rangeLabel(), undo, !session.attempt.leftTarget()),
@@ -1493,7 +1524,7 @@ final class MenuEngine implements LumaMenuApi {
     void replaced(UUID player, Stamp expected) {
         host.requireMain();
         Session session = sessions.get(player);
-        if (session != null && Objects.equals(expected, stamp(player))) close(session.player, Reason.REPLACED, false);
+        if (session != null && expected.sameDialog(stamp(player))) close(session.player, Reason.REPLACED, false);
     }
     void closeAll(Reason reason) {
         closingAll = true;
@@ -1606,6 +1637,8 @@ final class MenuEngine implements LumaMenuApi {
         int keys;
         /** Calibration check page: hit areas tinted, {@code calibrate} measures {@link #slot} again. */
         boolean overlay;
+        /** The menu Dialog last sent; null after a calibration Dialog. */
+        Shown shown;
         /** The preset a calibration saves to (0: first free), or that the check page measures again. */
         int slot;
         Session(Plugin owner, Player player, Consumer<Action> callback, Consumer<Closed> closed) {
