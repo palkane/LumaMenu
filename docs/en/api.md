@@ -29,6 +29,7 @@ LumaMenuApi.Handle handle = menus.open(this, player, "shop",
 | `play(player, loop)` / `stop(player, loop)` | Loops of the open page's `motion:` |
 | `timeline(player, id)` / `stopTimeline(player)` | Timelines |
 | `shot(player, name)` / `redressStandIn(player)` | Cinematic camera shots / resend the stand-in's equipment |
+| `afterClose(player, then)` | Runs `then` once the closed menu has left the screen (cinematic camera home, exit motion played); open the next menu of a close from here |
 
 ## Handle
 

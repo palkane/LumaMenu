@@ -882,7 +882,7 @@ final class Layouts {
      * every block in a box round the viewer's feet, from above the one they stand on, reaching out each way and up as
      * far as any framing puts the camera eye or the subject from the feet, plus a block (see {@code DisplayRenderer.reach}); {@code light} (1..15) fills that
      * space with light blocks of that level instead of air, so the set is lit wherever it is. {@code hide-entities}
-     * hides other players and living entities but armor stands from the viewer meanwhile. {@code orbit} turns the camera's place
+     * hides every other entity but the viewer's vehicles and riders from the viewer meanwhile. {@code orbit} turns the camera's place
      * round the viewer by that many degrees (180: behind them, facing their back). {@code shots} are named framings
      * (distance, side, height, orbit and subject; the rest from the page) a plugin moves the camera to with
      * {@link LumaMenuApi#shot}, gliding round the viewer; the pitch never changes, so the menu riding the camera stays put.

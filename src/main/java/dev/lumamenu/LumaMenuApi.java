@@ -51,6 +51,12 @@ public interface LumaMenuApi {
      * throws when the page has no such shot.
      */
     default boolean shot(Player player, String shot) { return false; }
+    /**
+     * Runs {@code then} once the player's closed menu has left the screen: a cinematic camera flown home (its blackout
+     * included) or an exit motion played; right away when nothing is leaving. Opening a menu meanwhile cuts the leaving
+     * one short (then {@code then} runs at that point), so open the next menu of a close from here.
+     */
+    default void afterClose(Player player, Runnable then) { then.run(); }
     void calibrate(Player player);
     void close(Player player);
     RenderMode mode(Player player);

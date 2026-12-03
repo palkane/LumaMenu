@@ -1373,6 +1373,9 @@ public final class MenuChecks {
         check(GsonComponentSerializer.gson().serialize(host.body(client.id)).contains("lumamenu:chrome"),
             "a page without a close control keeps the Dialog ×");
         engine.close(client.player);
+        boolean[] gone = {false};
+        engine.afterClose(client.player, () -> gone[0] = true);
+        check(gone[0] && !renderer.leaving(client.player), "afterClose runs at once when no closed menu is leaving the screen");
         var guarded = parse("format: 4\nid: test\npages:\n  test:\n    elements: {c: {button: x, size: [40, 20], at: [50, 50], permission: staff, click: close}, t: {button: y, size: [40, 20], at: [150, 50], click: 'callback: t'}}").get("test");
         check(MenuEngine.ownClose(guarded, Set.of(0, 1)) && !MenuEngine.ownClose(guarded, Set.of(1)),
             "a close button the player may not use does not remove the Dialog ×");
