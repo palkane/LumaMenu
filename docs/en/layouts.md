@@ -126,7 +126,7 @@ pages:
 
 - Page `grids.<id>`: `collection`, `slots` (≤64), `columns`, `at` (first slot's centre), `step: [x, y]`, `size: [w, h]`, `background` (`theme` or an image), `icon-at`, `icon-size`, `model-size`, `text-x`, `color`, `items`, `empty-label`, `empty-click`, `unknown-label`. Slots fill rows left to right, rows downwards.
 - `collections.<id>`: `external: true` (filled by the API) or a Skript list (`load`, `list`, `status`, `loading`, `ready`, `write`, `token`, `result`, optional `edit-session`).
-- `entries.<id>`: `label`, `model` or `image`, `click`, `hint`. `entry: <collection> <ID>` runs an entry from any control; while the collection is being edited it adds or removes it instead.
+- `entries.<id>`: `label`, `model` or `image`, `click`, `hint`. Labels and hints (also `empty-label` and `unknown-label`) may use `{data}` values. `entry: <collection> <ID>` runs an entry from any control; while the collection is being edited it adds or removes it instead.
 
 ## Page motion (`motion:`)
 

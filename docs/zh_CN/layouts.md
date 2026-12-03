@@ -126,7 +126,7 @@ pages:
 
 - 页面 `grids.<id>`：`collection`、`slots`（≤64）、`columns`、`at`（第一格中心）、`step: [x, y]`、`size: [w, h]`、`background`（`theme` 或图片）、`icon-at`、`icon-size`、`model-size`、`text-x`、`color`、`items`、`empty-label`、`empty-click`、`unknown-label`。格子按行从左到右、行向下排列。
 - `collections.<id>`：`external: true`（由 API 提供）或 Skript 列表（`load`、`list`、`status`、`loading`、`ready`、`write`、`token`、`result`，可选 `edit-session`）。
-- `entries.<id>`：`label`、`model` 或 `image`、`click`、`hint`。`entry: <集合> <ID>` 可以从任何控件执行条目，集合处于编辑状态时改为加入/移出。
+- `entries.<id>`：`label`、`model` 或 `image`、`click`、`hint`。label 与 hint（以及 `empty-label`、`unknown-label`）可以使用 `{数据}`。`entry: <集合> <ID>` 可以从任何控件执行条目，集合处于编辑状态时改为加入/移出。
 
 ## 页面动效（`motion:`）
 
