@@ -4,12 +4,23 @@ LumaMenu draws menus with display entities that only the viewing player receives
 
 ## Requirements
 
-- Paper or Leaf **26.3**, Java **25**
+- Paper or Leaf **1.21.6–26.3**, Java **21** or later
 - PacketEvents **2.14.0**
 - A server resource pack that you can merge LumaMenu's pack into
 - Optional: PlaceholderAPI (`papi` data), Skript + skript-reflect (`skript` data, collections), CraftEngine (CraftEngine images and items)
 
 LumaMenu checks the server and PacketEvents versions at startup and disables itself on anything else.
+
+Players need a **1.21.6–26.3** client (the same version directly or through ViaVersion); LumaMenu picks the parameters per player from their client version. Older clients get less:
+
+| Client | Difference |
+| --- | --- |
+| 26.3 | Everything |
+| 1.21.6–26.2 | **Compatible** mode only (the enhanced-mode world shaders exist for 26.3 alone) |
+| 1.21.6–1.21.8 | Also: cinematic pages open as plain menus (no Mannequin: no camera flight, no stand-in); on a server below 1.21.9 this applies to everyone |
+| 1.21.6–1.21.10 | Also: the Dialog body has no padding, so calibrations do not carry over to or from 1.21.11+ clients (calibrate again after switching); `reach-up` areas lose 4 pixels |
+
+Text widths are computed with 26.3's font. 1.21.6–1.21.10 and 26.2 differ on a few rare characters (ASCII and common CJK are identical), so static text that exactly fits may be off by a little there.
 
 ## Installation
 
@@ -20,7 +31,7 @@ LumaMenu checks the server and PacketEvents versions at startup and disables its
 
 ## Resource pack
 
-The pack holds the click-area fonts, image models and a few core shaders (`gui`, `text`, `item`, `entity`, `position_color`, `position_tex_color`, `glint`). Re-export and re-merge whenever you add images or change pack-related options (`hide-warning`, `hide-focus-outline`, `escape-footer`, `replace-crosshair`, `resource-namespace`); `/lumamenu reload` and `/lumamenu export` rewrite the zip.
+The pack holds the click-area fonts, image models and a few core shaders (`gui`, `text`, `item`, `entity`, `position_color`, `position_tex_color`, `glint`). The base directory carries the 26.3 shaders; for older clients, overlays chosen by resource-pack format put back that version's vanilla shaders and add ports of the crosshair, the screen-change notice, the focus outline, the hidden footer button and the no-blur pass (`pack.mcmeta` writes both the old and the new format fields). Your pack merger must keep the overlay directories and the `overlays` section of `pack.mcmeta`, or older clients load the 26.3 shaders and fail. Re-export and re-merge whenever you add images or change pack-related options (`hide-warning`, `hide-focus-outline`, `escape-footer`, `replace-crosshair`, `resource-namespace`); `/lumamenu reload` and `/lumamenu export` rewrite the zip.
 
 - **CraftEngine**: add `LumaMenu/resourcepack/lumamenu-26.3.zip` to `merge-external-zip-files` in CraftEngine's `config.yml`, then `ce reload all`. If another pack also ships `assets/minecraft/shaders/core/*`, list LumaMenu's files first in `duplicated-files-handler` so its shaders win.
 - **Other pack managers** (ItemsAdder, Nexo, a hand-made pack): use the manager's "merge external zip/folder" feature, or unzip the contents into your pack. The core shader files must end up as LumaMenu's versions; if your pack already modifies the same core shaders, the two sets have to be merged by hand.

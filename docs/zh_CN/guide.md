@@ -4,12 +4,23 @@ LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给�
 
 ## 运行环境
 
-- Paper 或 Leaf **26.3**，Java **25**
+- Paper 或 Leaf **1.21.6–26.3**，Java **21** 及以上
 - PacketEvents **2.14.0**
 - 一个能合并 LumaMenu 资源包的服务器资源包
 - 可选：PlaceholderAPI（`papi` 数据）、Skript + skript-reflect（`skript` 数据、集合）、CraftEngine（CE 图片与物品）
 
 启动时会检查服务端和 PacketEvents 版本，不符合就停用自身。
+
+玩家客户端需要 **1.21.6–26.3**（同版本直连或经 ViaVersion 都可以），参数按每个玩家的客户端版本选择。较旧的客户端少以下内容：
+
+| 客户端 | 差别 |
+| --- | --- |
+| 26.3 | 全部功能 |
+| 1.21.6–26.2 | 只能用**兼容**模式（增强模式的世界着色器只做了 26.3） |
+| 1.21.6–1.21.8 | 另外：镜头页按普通菜单打开（没有 Mannequin，不飞镜头、无替身）；服务端低于 1.21.9 时所有玩家都这样 |
+| 1.21.6–1.21.10 | 另外：Dialog 正文没有内边距，定位与 1.21.11 起的客户端不通用，换客户端版本要重新定位；`reach-up` 上延区比新客户端少 4 像素 |
+
+服务端字宽按 26.3 计算；1.21.6–1.21.10 与 26.2 有少量罕见字符宽度不同（ASCII 和常用汉字相同），静态文字恰好贴边时可能差一点。
 
 ## 安装
 
@@ -20,7 +31,7 @@ LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给�
 
 ## 资源包
 
-资源包里有点击区字体、图片模型和几个核心着色器（`gui`、`text`、`item`、`entity`、`position_color`、`position_tex_color`、`glint`）。增删图片或改了与资源包有关的选项（`hide-warning`、`hide-focus-outline`、`escape-footer`、`replace-crosshair`、`resource-namespace`）后，要重新导出并合包；`/lumamenu reload` 和 `/lumamenu export` 都会重写 zip。
+资源包里有点击区字体、图片模型和几个核心着色器（`gui`、`text`、`item`、`entity`、`position_color`、`position_tex_color`、`glint`）。基础目录是 26.3 的着色器；较旧的客户端由 overlay 按资源包格式换回各自版本的原版着色器，并带上准星、屏幕变化提示、焦点框、隐藏底栏按钮和去模糊的移植版本（`pack.mcmeta` 同时写新旧两套格式字段）。合包工具必须保留 overlay 目录和 `pack.mcmeta` 的 `overlays`，否则旧客户端会加载 26.3 的着色器而出错。增删图片或改了与资源包有关的选项（`hide-warning`、`hide-focus-outline`、`escape-footer`、`replace-crosshair`、`resource-namespace`）后，要重新导出并合包；`/lumamenu reload` 和 `/lumamenu export` 都会重写 zip。
 
 - **CraftEngine**：在 CraftEngine 的 `config.yml` 里把 `LumaMenu/resourcepack/lumamenu-26.3.zip` 加进 `merge-external-zip-files`，然后 `ce reload all`。如果别的资源包也带 `assets/minecraft/shaders/core/*`，在 `duplicated-files-handler` 里让 LumaMenu 的文件优先。
 - **其他资源包管理插件**（ItemsAdder、Nexo、手工资源包）：用该插件“合并外部 zip/文件夹”的功能，或直接把 zip 内容解压进资源包。核心着色器必须是 LumaMenu 的版本；如果你的资源包已经改过同名核心着色器，两边需要手工合并。

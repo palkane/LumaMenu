@@ -17,7 +17,7 @@ repositories {
 }
 dependencies {
     if (platformClasspath) compileOnly files(platformClasspath.split(File.pathSeparator))
-    else compileOnly 'io.papermc.paper:paper-api:26.3.build.273-stable'
+    else compileOnly 'io.papermc.paper:paper-api:1.21.6-R0.1-SNAPSHOT'
     if (packetEvents) compileOnly files(packetEvents)
     else compileOnly 'com.github.retrooper:packetevents-spigot:2.14.0'
     testImplementation files(configurations.compileClasspath)
@@ -29,6 +29,8 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 25
     options.encoding = 'UTF-8'
 }
+// The plugin runs on Paper/Leaf 1.21.6 to 26.3, so it is Java 21 bytecode; the checks run on the 26.3 server (Java 25).
+tasks.named('compileJava') { options.release = 21 }
 processResources {
     inputs.property('version', project.version)
     filesMatching('plugin.yml') { expand(version: project.version) }

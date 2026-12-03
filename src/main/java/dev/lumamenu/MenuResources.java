@@ -122,10 +122,7 @@ final class MenuResources {
               {"from":[9,7,8],"to":[16,9,8],"shade_direction_override":"up","light_emission":15,
                "faces":{"north":{"texture":"#white"},"south":{"texture":"#white"}}}]}
             """);
-        write(pack, "pack.mcmeta", """
-            {"pack":{"description":"LumaMenu - Dialog input and display entities",
-              "min_format":[97,1],"max_format":[97,1]}}
-            """);
+        overlays(pack, hideFocusOutline, hideFooterButton);
         write(pack, "assets/minecraft/post_effect/blur.json", """
             {"targets":{"swap":{}},"passes":[
               {"vertex_shader":"minecraft:core/screenquad","fragment_shader":"lumamenu:post/copy",
@@ -143,6 +140,75 @@ final class MenuResources {
             """);
         png(pack, "assets/minecraft/textures/gui/inworld_menu_background.png",
             new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB));
+    }
+
+    /**
+     * Older clients' part of the pack, one overlay per shader generation (resource-pack formats {@code min..max}). The
+     * base directory is 26.3's, and an overlay can only add or replace files, so each overlay puts back that
+     * generation's vanilla copy of every core shader the base replaces (its 26.3 version does not compile there) and
+     * carries its own ports of the GUI-only effects: crosshair and screen-change notice in the text shader, the
+     * Dialog body's focus outline (pad 0 before 1.21.11) and the hidden footer button. The enhanced-mode world
+     * shaders stay 26.3-only ({@link ClientVersions}). {@code files}: core shader name → {@code /resourcepack/legacy}
+     * path.
+     */
+    private record Overlay(String directory, int min, int max, Map<String, String> files, String gui,
+                           String blurVertex) {}
+    private static final List<Overlay> OVERLAYS = List.of(
+        new Overlay("lumamenu_1_21_6", 63, 68, Map.of("entity.vsh", "1_21_6/entity.vsh", "entity.fsh", "1_21_6/entity.fsh",
+            "glint.vsh", "1_21_6/glint.vsh", "position_color.vsh", "1_21_6/position_color.vsh",
+            "rendertype_text.vsh", "1_21_6/rendertype_text.vsh"), "1_21_6", "minecraft:post/blit"),
+        new Overlay("lumamenu_1_21_9", 69, 74, Map.of("entity.vsh", "1_21_9/entity.vsh", "entity.fsh", "1_21_9/entity.fsh",
+            "glint.vsh", "1_21_9/glint.vsh", "position_color.vsh", "1_21_9/position_color.vsh",
+            "rendertype_text.vsh", "1_21_9/rendertype_text.vsh"), "1_21_9", "minecraft:core/screenquad"),
+        new Overlay("lumamenu_1_21_11", 75, 83, Map.of("entity.vsh", "1_21_9/entity.vsh", "entity.fsh", "1_21_9/entity.fsh",
+            "glint.vsh", "1_21_9/glint.vsh", "position_color.vsh", "1_21_9/position_color.vsh",
+            "rendertype_text.vsh", "1_21_9/rendertype_text.vsh"), "1_21_11", "minecraft:core/screenquad"),
+        new Overlay("lumamenu_26_1", 84, 87, Map.of("entity.vsh", "26_1/entity.vsh", "entity.fsh", "26_1/entity.fsh",
+            "item.vsh", "26_1/item.vsh", "item.fsh", "26_1/item.fsh", "glint.vsh", "1_21_9/glint.vsh",
+            "position_color.vsh", "1_21_9/position_color.vsh", "rendertype_text.vsh", "26_1/rendertype_text.vsh"),
+            "1_21_11", "minecraft:core/screenquad"),
+        new Overlay("lumamenu_26_2", 88, 96, Map.of("entity.vsh", "26_2/entity.vsh", "entity.fsh", "26_1/entity.fsh",
+            "item.vsh", "26_2/item.vsh", "item.fsh", "26_2/item.fsh", "glint.vsh", "1_21_9/glint.vsh",
+            "position_color.vsh", "1_21_9/position_color.vsh", "text.vsh", "26_2/text.vsh"),
+            "1_21_11", "minecraft:core/screenquad"));
+    /** Oldest and newest resource-pack format this pack is for: 1.21.6 and 26.3. */
+    static final int OLDEST_FORMAT = 63, NEWEST_FORMAT = 97;
+
+    private static void overlays(Path pack, boolean hideFocusOutline, boolean hideFooterButton) throws IOException {
+        List<Object> entries = new ArrayList<>();
+        for (Overlay overlay : OVERLAYS) {
+            Map<String, String> files = new LinkedHashMap<>(overlay.files());
+            if (hideFocusOutline) files.put("gui.vsh", overlay.gui() + "/gui.vsh");
+            if (hideFooterButton) files.put("position_tex_color.vsh", overlay.gui() + "/position_tex_color.vsh");
+            for (var file : files.entrySet()) {
+                String name = "/resourcepack/legacy/" + file.getValue();
+                try (var input = MenuResources.class.getResourceAsStream(name)) {
+                    if (input == null) throw new IOException(Messages.tr("menu-resources.001", name));
+                    Path target = pack.resolve(overlay.directory() + "/assets/minecraft/shaders/core/" + file.getKey());
+                    Files.createDirectories(target.getParent());
+                    Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            // The menu's Dialog must not blur the world behind it: vanilla blit, a plain copy, instead of the blur.
+            String pass = """
+                {"vertex_shader":"%s","fragment_shader":"minecraft:post/blit",
+                 "inputs":[{"sampler_name":"In","target":"%s","bilinear":false}],"output":"%s",
+                 "uniforms":{"BlitConfig":[{"name":"ColorModulate","type":"vec4","value":[1.0,1.0,1.0,1.0]}]}}""";
+            write(pack, overlay.directory() + "/assets/minecraft/post_effect/blur.json",
+                "{\"targets\":{\"swap\":{}},\"passes\":[" + pass.formatted(overlay.blurVertex(), "minecraft:main", "swap")
+                    + "," + pass.formatted(overlay.blurVertex(), "swap", "minecraft:main") + "]}");
+            entries.add(Map.of("directory", overlay.directory(),
+                "formats", Map.of("min_inclusive", overlay.min(), "max_inclusive", overlay.max()),
+                "min_format", List.of(overlay.min(), 0), "max_format", List.of(overlay.max(), Integer.MAX_VALUE)));
+        }
+        // Clients before format 65 read pack_format/supported_formats, later ones min_format/max_format.
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("description", "LumaMenu - Dialog input and display entities");
+        info.put("pack_format", OLDEST_FORMAT);
+        info.put("supported_formats", Map.of("min_inclusive", OLDEST_FORMAT, "max_inclusive", NEWEST_FORMAT));
+        info.put("min_format", List.of(OLDEST_FORMAT, 0));
+        info.put("max_format", List.of(NEWEST_FORMAT, 1));
+        json(pack, "pack.mcmeta", Map.of("pack", info, "overlays", Map.of("entries", entries)));
     }
 
     /** Crosshair glyph colour: light grey at 85% (text cannot invert the background like the vanilla sprite). */

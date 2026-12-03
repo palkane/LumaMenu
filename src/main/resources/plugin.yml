@@ -1,7 +1,7 @@
 name: LumaMenu
 version: '${version}'
 main: dev.lumamenu.LumaMenuPlugin
-api-version: '26.3'
+api-version: '1.21.6'
 description: Private display-entity menus with transparent Dialog input
 authors: [palkane]
 depend: [packetevents]

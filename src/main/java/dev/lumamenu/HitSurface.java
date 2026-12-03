@@ -64,7 +64,7 @@ final class HitSurface {
      */
     static Component notice(String text, Calibration.Frame frame) {
         if (frame.screen() == 0) throw new IllegalArgumentException(Messages.tr("hit-surface.010"));
-        boolean coarse = !frame.equals(Calibration.Frame.of(frame.screen()));
+        boolean coarse = !frame.standard();
         int data = (0x80 | (coarse ? 0x40 : 0) | frame.screen() >> 8) << 8 | frame.screen() & 0xFF;
         int width = Math.round(TextLayout.measure(text)), left = Math.max(0, (ADVANCE - width) / 2);
         return Component.text().append(space(left))
@@ -84,10 +84,13 @@ final class HitSurface {
     static final String DEBUG_BACK = Character.toString(0xF2FFF);
     static int debugGlyph(int top, int height) { return glyph(top, height) - 0xF1000 + 0xF2000; }
     /**
-     * Units above a body's first hit row that lift glyphs reach: the widget's 4 padding plus the 6 the hit glyphs sit
-     * below each text line's top.
+     * Units above a body's first hit row that lift glyphs can reach: the widget's 4 padding plus the 6 the hit glyphs
+     * sit below each text line's top. Before 1.21.11 the widget has no padding and clicks above its text miss it, so
+     * only {@link #lift(int)} of them are used.
      */
     static final int LIFT = 10;
+    /** The lift band of a client whose Dialog body padding is {@code pad} ({@link Calibration.Frame#pad}). */
+    static int lift(int pad) { return pad + 6; }
     /** Covers from {@code top} (−10..−1, relative to the first hit row) down to that row's first pixel. */
     static int liftGlyph(int top) {
         if (top < -LIFT || top >= 0) throw new IllegalArgumentException(Messages.tr("hit-surface.009"));
@@ -100,12 +103,15 @@ final class HitSurface {
      * glyphs win, so a lift keeps only the pixels nothing below claims.
      */
     record Lift(int control, int top, String before, String ink, String after) {}
-    /** The parts of {@code regions} (frame coordinates) within the lift band above frame Y {@code rowTop}. */
+    /** The parts of {@code regions} (frame coordinates) within the {@code pad} client's lift band above frame Y {@code rowTop}. */
     static List<Lift> lifts(List<Layouts.Region> regions, int originX, int rowTop) {
+        return lifts(regions, originX, rowTop, Calibration.PAD);
+    }
+    static List<Lift> lifts(List<Layouts.Region> regions, int originX, int rowTop, int pad) {
         List<Lift> lifts = new ArrayList<>();
         for (var region : regions) {
             var box = region.box();
-            int top = Math.max(box.y(), rowTop - LIFT), bottom = Math.min(box.y() + box.height(), rowTop);
+            int top = Math.max(box.y(), rowTop - lift(pad)), bottom = Math.min(box.y() + box.height(), rowTop);
             if (bottom <= top) continue;
             int left = box.x() - originX;
             lifts.add(new Lift(region.control(), top - rowTop, move(left),

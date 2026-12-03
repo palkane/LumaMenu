@@ -39,6 +39,12 @@ final class MenuEngine implements LumaMenuApi {
          * calibrated screen mapping no longer fits.
          */
         default boolean submerged(Player player) { return false; }
+        /** The Dialog body padding of the player's client: 4 from 1.21.11, else 0 ({@link ClientVersions#pad}). */
+        default int dialogPad(UUID player) { return Calibration.PAD; }
+        /** Whether the player's client has the enhanced-mode shaders (the exported pack carries them per version). */
+        default boolean enhanced(UUID player) { return true; }
+        /** Whether a cinematic page may fly its Mannequin camera for the player (1.21.9 on both ends). */
+        default boolean cinematic(Player player) { return true; }
         /** Whether the camera rig may look down (straight down, or along the light in the Nether; see DisplayRenderer.Look). */
         default boolean look(Player player, boolean down) { return false; }
         /**
@@ -274,7 +280,8 @@ final class MenuEngine implements LumaMenuApi {
         return mode(player.getUniqueId());
     }
     private RenderMode mode(UUID player) {
-        return clients.screen(player) != null ? RenderMode.ENHANCED : preferences.get(player);
+        if (clients.screen(player) != null) return RenderMode.ENHANCED;
+        return host.enhanced(player) ? preferences.get(player) : RenderMode.COMPATIBLE;
     }
     /** Whether the player's menus are drawn by the client mod. */
     boolean modded(Player player) { host.requireMain(); return clients.screen(player.getUniqueId()) != null; }
@@ -283,6 +290,8 @@ final class MenuEngine implements LumaMenuApi {
         host.requireMain();
         checkPlayer(player);
         Objects.requireNonNull(mode);
+        if (mode == RenderMode.ENHANCED && clients.screen(player.getUniqueId()) == null && !host.enhanced(player.getUniqueId()))
+            throw new IllegalStateException(Messages.tr("menu-engine.048"));
         Session session = sessions.get(player.getUniqueId());
         RenderMode drawn = clients.screen(player.getUniqueId()) != null ? RenderMode.ENHANCED : mode;
         if (session != null && session.attempt == null) {
@@ -414,7 +423,7 @@ final class MenuEngine implements LumaMenuApi {
             return;
         }
         boolean handOver = (before == null) != (after == null);
-        if (handOver && after == null && calibration.get(id) == null) { close(player, Reason.REPLACED, true); return; }
+        if (handOver && after == null && mapping(id) == null) { close(player, Reason.REPLACED, true); return; }
         if (!handOver && before.height() == after.height()) return;
         try {
             if (handOver) {
@@ -434,10 +443,13 @@ final class MenuEngine implements LumaMenuApi {
     Stamp stamp(UUID player) { return stamps.get(player); }
     /**
      * The player's current mapping: the client mod's fixed one, else the saved calibration (another server sharing
-     * the calibration file may have changed it).
+     * the calibration file may have changed it). A calibration measured on a client with the other Dialog body
+     * padding (before or since 1.21.11) does not fit this client: the player calibrates again.
      */
     private Calibration.Mapping mapping(UUID player) {
-        return clients.screen(player) != null ? ClientMods.MAPPING : calibration.get(player);
+        if (clients.screen(player) != null) return ClientMods.MAPPING;
+        Calibration.Mapping saved = calibration.get(player);
+        return saved != null && calibration.frame(player).pad() == host.dialogPad(player) ? saved : null;
     }
     /** The player's Dialog body frame: from the GUI height the client mod reports, else from the calibration. */
     private Calibration.Frame frame(UUID player) {
@@ -594,6 +606,11 @@ final class MenuEngine implements LumaMenuApi {
                 if (stored == null) { host.message(player, Messages.tr("menu-engine.031")); showPresets(player, after); return; }
                 try {
                     if (choice.action() == PresetAction.USE) {
+                        if (stored.frame().pad() != host.dialogPad(id)) {
+                            host.message(player, Messages.tr("menu-engine.049", stored.name()));
+                            showPresets(player, after);
+                            return;
+                        }
                         use(player, stored);
                         host.message(player, Messages.tr("menu-engine.030", stored.name()));
                         if (after != null) demo(player, after);
@@ -627,7 +644,7 @@ final class MenuEngine implements LumaMenuApi {
         if (after != null) page(player, after);
         replace(player);
         Session session = new Session(plugin, player, action -> {}, closed -> {});
-        session.attempt = new Calibration.Attempt(host.calibrationClicks());
+        session.attempt = new Calibration.Attempt(host.calibrationClicks(), host.dialogPad(player.getUniqueId()));
         session.afterCalibration = after;
         session.slot = slot;
         sessions.put(player.getUniqueId(), session);
@@ -802,7 +819,7 @@ final class MenuEngine implements LumaMenuApi {
         var cached = placed == null ? entry(session.player, mapping, page, session.mode, session.down) : null;
         var prepared = placed == null ? cached.prepared() : placed.prepared();
         if (entities) displays.show(session.player, prepared, values, session.mode, session.down, hiddenVisuals,
-            clients.screen(session.player.getUniqueId()), page.cinematic(),
+            clients.screen(session.player.getUniqueId()), host.cinematic(session.player) ? page.cinematic() : null,
             session.timeline != null && session.timeline.page.equals(Themes.base(page.id())) ? session.timeline.plan(page) : Animations.plan(page),
             mapping);
         else displays.move(session.player, prepared, values, hiddenVisuals);
@@ -836,7 +853,8 @@ final class MenuEngine implements LumaMenuApi {
         int from = HitSurface.firstRow(page.surfaceOriginY(), frame);
         // When row `from` is the body's first line, areas just above it are lifted into the widget's top margin.
         boolean first = Math.floorDiv(page.surfaceOriginY(), 9) + from + frame.extra() == 0;
-        var lifts = first ? HitSurface.lifts(hit.regions(), page.surfaceOriginX(), page.surfaceOriginY() + 9 * from)
+        var lifts = first ? HitSurface.lifts(hit.regions(), page.surfaceOriginX(), page.surfaceOriginY() + 9 * from,
+            frame.pad())
             : List.<HitSurface.Lift>of();
         // The client mod reports every GUI size change itself; old fixed-body calibrations carry no height to compare.
         String noticeText = host.screenNotice();

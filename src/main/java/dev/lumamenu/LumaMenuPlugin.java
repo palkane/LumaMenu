@@ -12,16 +12,8 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerWi
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
-import io.papermc.paper.connection.PlayerGameConnection;
-import io.papermc.paper.dialog.Dialog;
-import io.papermc.paper.event.player.PlayerCustomClickEvent;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientCustomClickAction;
 import io.papermc.paper.registry.RegistryKey;
-import io.papermc.paper.registry.data.dialog.ActionButton;
-import io.papermc.paper.registry.data.dialog.DialogBase;
-import io.papermc.paper.registry.data.dialog.action.DialogAction;
-import io.papermc.paper.registry.data.dialog.body.DialogBody;
-import io.papermc.paper.registry.data.dialog.type.DialogType;
-import io.papermc.paper.registry.set.RegistrySet;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -56,7 +48,10 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
     private ClientInventory inventory;
     private ClientHud hud;
     private DisplayRenderer renderer;
-    private final OwnDialogs ownDialogs = new OwnDialogs();
+    private PacketListenerAbstract clickListener;
+    private PacketDialogs dialogs;
+    /** Protocol of this server's game version (see {@link ClientVersions}). */
+    private int serverProtocol;
     private Settings settings;
     private MenuCache cache;
     /** Players already offered the join calibration this login. */
@@ -71,8 +66,8 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
 
     @Override public void onEnable() {
         try {
-            if (!Bukkit.getMinecraftVersion().equals("26.3"))
-                throw new IllegalStateException(Messages.tr("luma-menu-plugin.061"));
+            serverProtocol = ClientVersions.server(Bukkit.getMinecraftVersion());
+            if (serverProtocol == 0) throw new IllegalStateException(Messages.tr("luma-menu-plugin.061"));
             var packetPlugin = Bukkit.getPluginManager().getPlugin("packetevents");
             if (packetPlugin == null || !packetPlugin.getPluginMeta().getVersion().startsWith("2.14.0"))
                 throw new IllegalStateException(Messages.tr("luma-menu-plugin.060"));
@@ -127,6 +122,10 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                 PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet));
             hud = new ClientHud((player, packet) ->
                 PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet));
+            dialogs = new PacketDialogs((id, packet) -> {
+                Player player = Bukkit.getPlayer(id);
+                if (player != null) PacketEvents.getAPI().getPlayerManager().sendPacketSilently(player, packet);
+            });
             engine = new MenuEngine(this, new Platform(), renderer, calibration, cache, state,
                 new RenderPreferences(data.resolve("render-modes.properties")), new ClientMods());
             engine.themes(Themes.load(data.resolve("themes.yml")), new ThemeChoices(data.resolve("player-themes.properties")));
@@ -139,6 +138,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             Bukkit.getServicesManager().register(LumaMenuApi.class, engine, this, ServicePriority.Normal);
             Bukkit.getServicesManager().register(LumaMenuEditing.class, editorBridge(), this, ServicePriority.Normal);
             registerDialogMonitor();
+            registerClickListener();
             registerInventoryGuard();
             registerRiderGuard(renderer);
             registerHudGuard();
@@ -147,7 +147,8 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             bench.register();
             Bukkit.getScheduler().runTaskTimer(this, engine::tick, 1, 1);
             Bukkit.getOnlinePlayers().forEach(engine::warm);
-            getLogger().info("LumaMenu ready; Paper/Leaf26.3 protocol777. Merge pack: " + pack);
+            getLogger().info("LumaMenu ready; " + Bukkit.getName() + " " + Bukkit.getMinecraftVersion() + " (protocol "
+                + serverProtocol + "), clients " + ClientVersions.OLDEST + "-" + ClientVersions.NEWEST + ". Merge pack: " + pack);
         } catch (Exception error) {
             getLogger().log(Level.SEVERE, "LumaMenu startup failed; existing files retained", error);
             Bukkit.getPluginManager().disablePlugin(this);
@@ -292,6 +293,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             engine.shutdown();
         }
         if (dialogMonitor != null) PacketEvents.getAPI().getEventManager().unregisterListener(dialogMonitor);
+        if (clickListener != null) PacketEvents.getAPI().getEventManager().unregisterListener(clickListener);
         if (inventoryGuard != null) PacketEvents.getAPI().getEventManager().unregisterListener(inventoryGuard);
         if (riderGuard != null) PacketEvents.getAPI().getEventManager().unregisterListener(riderGuard);
         if (hudGuard != null) PacketEvents.getAPI().getEventManager().unregisterListener(hudGuard);
@@ -473,12 +475,6 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         return List.of();
     }
 
-    @EventHandler public void click(PlayerCustomClickEvent event) {
-        if (!event.getIdentifier().namespace().equals("lumamenu")
-            || !(event.getCommonConnection() instanceof PlayerGameConnection connection)) return;
-        Runnable action = () -> engine.click(connection.getPlayer(), event.getIdentifier().value());
-        if (Bukkit.isPrimaryThread()) action.run(); else Bukkit.getScheduler().runTask(this, action);
-    }
     /** A calibrated player's profile is built in the background right away; quitting releases it. */
     @EventHandler public void join(PlayerJoinEvent event) { engine.warm(event.getPlayer()); }
     @EventHandler public void input(org.bukkit.event.player.PlayerInputEvent event) { engine.input(event.getPlayer(), event.getInput()); }
@@ -487,7 +483,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         engine.forget(event.getPlayer().getUniqueId());
         inventory.forget(event.getPlayer().getUniqueId());
         hud.forget(event.getPlayer().getUniqueId());
-        ownDialogs.clear(event.getPlayer().getUniqueId());
+        dialogs.forget(event.getPlayer().getUniqueId());
         joinPrompted.remove(event.getPlayer().getUniqueId());
         joinPack.remove(event.getPlayer().getUniqueId());
         joinWorld.remove(event.getPlayer().getUniqueId());
@@ -536,6 +532,13 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         }, 20);
     }
 
+    /** The player's client protocol as PacketEvents (with ViaVersion, the real client's) reports it; 0 if unknown. */
+    private static int protocol(UUID id) {
+        Player player = Bukkit.getPlayer(id);
+        var user = player == null ? null : PacketEvents.getAPI().getPlayerManager().getUser(player);
+        return user == null ? 0 : user.getClientVersion().getProtocolVersion();
+    }
+
     private void registerDialogMonitor() {
         dialogMonitor = new PacketListenerAbstract(PacketListenerPriority.MONITOR) {
             @Override public void onPacketSend(PacketSendEvent event) {
@@ -543,8 +546,6 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                     && event.getPacketType() != PacketType.Play.Server.CLEAR_DIALOG) return;
                 Object target = event.getPlayer();
                 if (!(target instanceof Player player)) return;
-                if (event.getPacketType() == PacketType.Play.Server.SHOW_DIALOG
-                    && ownDialogs.consume(player.getUniqueId())) return;
                 if (event.isCancelled()) return;
                 MenuEngine.Stamp stamp = engine.stamp(player.getUniqueId());
                 if (stamp == null) return;
@@ -560,6 +561,31 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             }
         };
         PacketEvents.getAPI().getEventManager().registerListener(dialogMonitor);
+    }
+
+    /**
+     * Clicks in LumaMenu's Dialogs ({@code lumamenu:} custom actions) are read off the wire: Paper only reports them
+     * from 1.21.7. They go no further than LumaMenu.
+     */
+    private void registerClickListener() {
+        clickListener = new PacketListenerAbstract(PacketListenerPriority.LOW) {
+            @Override public void onPacketReceive(PacketReceiveEvent event) {
+                if (event.getPacketType() != PacketType.Play.Client.CUSTOM_CLICK_ACTION) return;
+                var packet = new WrapperPlayClientCustomClickAction(event);
+                if (!packet.getId().getNamespace().equals("lumamenu")) return;
+                event.setCancelled(true);
+                UUID id = event.getUser().getUUID();
+                String path = packet.getId().getKey();
+                var payload = packet.getPayload();
+                if (id == null || !isEnabled()) return;
+                Bukkit.getScheduler().runTask(LumaMenuPlugin.this, () -> {
+                    Player player = Bukkit.getPlayer(id);
+                    if (player == null || dialogs.click(id, path, payload)) return;
+                    engine.click(player, path);
+                });
+            }
+        };
+        PacketEvents.getAPI().getEventManager().registerListener(clickListener);
     }
 
     private void registerInventoryGuard() {
@@ -687,7 +713,6 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             }
         }
         @Override public void end(Player player) {
-            ownDialogs.clear(player.getUniqueId());
             try { hud.end(player); }
             finally { inventory.end(player); }
         }
@@ -696,35 +721,20 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             if (!Bukkit.isPrimaryThread()) throw new IllegalStateException(Messages.tr("luma-menu-plugin.023"));
         }
         @Override public void checkClient(Player player) {
-            var user = PacketEvents.getAPI().getPlayerManager().getUser(player);
-            if (user == null || user.getClientVersion().getProtocolVersion() != 777)
+            if (!ClientVersions.supported(protocol(player.getUniqueId())))
                 throw new IllegalStateException(Messages.tr("luma-menu-plugin.022"));
             if (!player.hasResourcePack()) throw new IllegalStateException(Messages.tr("luma-menu-plugin.021"));
         }
+        @Override public int dialogPad(UUID player) { return ClientVersions.pad(protocol(player)); }
+        @Override public boolean enhanced(UUID player) { return protocol(player) == ClientVersions.NEWEST; }
+        @Override public boolean cinematic(Player player) {
+            return ClientVersions.cinematic(serverProtocol, protocol(player.getUniqueId()));
+        }
         @Override public void show(Player player, Component body, ClickEvent exit, int bodyWidth, MenuEngine.Close close,
                                    boolean escape) {
-            var payload = (ClickEvent.Payload.Custom) exit.payload();
-            Dialog dialog = Dialog.create(factory -> {
-                // A notice adds a 33-high footer but drops the list's empty grid and its 10 spacing, so with two fewer
-                // body rows its footer+content height equals the corner list's and the body sits at the same Y. The
-                // hidden footer's button is blank and 1 wide: it only carries Esc.
-                var action = DialogAction.customClick(payload.key(), payload.nbt());
-                DialogType type = switch (close) {
-                    case CORNER -> DialogType.dialogList(RegistrySet.keySet(RegistryKey.DIALOG, List.of())).build();
-                    case NATIVE -> DialogType.notice(ActionButton.builder(Component.text(Messages.tr("hit-surface.001"))).width(60).action(action).build());
-                    case HIDDEN -> DialogType.notice(ActionButton.builder(Component.empty()).width(1).action(action).build());
-                };
-                factory.empty().base(DialogBase.builder(Component.text(" ")).pause(false)
-                    .canCloseWithEscape(close.footer() || escape)
-                    .afterAction(DialogBase.DialogAfterAction.NONE)
-                    .body(List.of(DialogBody.plainMessage(body, bodyWidth))).build())
-                    .type(type);
-            });
-            ownDialogs.expect(player.getUniqueId());
-            try { player.showDialog(dialog); }
-            catch (RuntimeException error) { ownDialogs.cancel(player.getUniqueId()); throw error; }
+            dialogs.show(player.getUniqueId(), PacketDialogs.menu(body, exit, bodyWidth, close, escape));
         }
-        @Override public void hide(Player player) { player.closeDialog(); }
+        @Override public void hide(Player player) { dialogs.hide(player.getUniqueId()); }
         @Override public void message(Player player, String text) { player.sendMessage(Component.text(text)); }
         @Override public void command(Player player, String command) {
             player.performCommand(command.startsWith("/") ? command.substring(1) : command);
@@ -749,83 +759,13 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             player.playSound(player.getLocation(), key, SoundCategory.MASTER, volume, pitch);
         }
         @Override public void failure(Throwable error) { getLogger().log(Level.WARNING, "LumaMenu operation failed", error); }
-        /** Native multi-action Dialog with text inputs; Paper keeps the click callbacks, each used once. */
         @Override public void form(Player player, MenuEngine.FormView form,
                                    java.util.function.Consumer<Map<String, String>> submitted, Runnable cancelled) {
-            boolean[] done = {false};
-            java.util.function.Consumer<Runnable> once = task -> {
-                Runnable run = () -> { if (done[0]) return; done[0] = true; task.run(); };
-                if (Bukkit.isPrimaryThread()) run.run();
-                else if (isEnabled()) Bukkit.getScheduler().runTask(LumaMenuPlugin.this, run);
-            };
-            var options = net.kyori.adventure.text.event.ClickCallback.Options.builder()
-                .uses(1).lifetime(java.time.Duration.ofHours(1)).build();
-            // Layout field keys may hold '-', which vanilla input names (letters, digits, '_') refuse.
-            List<io.papermc.paper.registry.data.dialog.input.DialogInput> inputs = java.util.stream.IntStream
-                .range(0, form.inputs().size()).mapToObj(index -> {
-                    var input = form.inputs().get(index);
-                    var text = io.papermc.paper.registry.data.dialog.input.DialogInput.text(MenuEngine.inputName(index),
-                        Component.text(input.label())).initial(input.initial()).maxLength(input.maxLength())
-                        .width(input.width());
-                    if (input.multiline()) text.multiline(
-                        io.papermc.paper.registry.data.dialog.input.TextDialogInput.MultilineOptions.create(null,
-                            input.height()));
-                    return (io.papermc.paper.registry.data.dialog.input.DialogInput) text.build();
-                })
-                .toList();
-            var submit = ActionButton.builder(Component.text(form.submit()))
-                .action(DialogAction.customClick((view, audience) -> once.accept(() -> {
-                    Map<String, String> values = new LinkedHashMap<>();
-                    for (int i = 0; i < form.inputs().size(); i++) {
-                        String text = view.getText(MenuEngine.inputName(i));
-                        if (text != null) values.put(form.inputs().get(i).key(), text);
-                    }
-                    submitted.accept(values);
-                }), options)).build();
-            var cancel = ActionButton.builder(Component.text(form.cancel()))
-                .action(DialogAction.customClick((view, audience) -> once.accept(cancelled), options)).build();
-            Dialog dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Component.text(form.title())).pause(false).canCloseWithEscape(true)
-                    .afterAction(DialogBase.DialogAfterAction.NONE).inputs(inputs).build())
-                .type(DialogType.multiAction(List.of(submit)).exitAction(cancel).build()));
-            ownDialogs.expect(player.getUniqueId());
-            try { player.showDialog(dialog); }
-            catch (RuntimeException error) { ownDialogs.cancel(player.getUniqueId()); throw error; }
+            dialogs.form(player.getUniqueId(), form, submitted, cancelled);
         }
         @Override public void presets(Player player, MenuEngine.PresetView view,
                                       java.util.function.Consumer<MenuEngine.PresetChoice> chosen) {
-            boolean[] done = {false};
-            java.util.function.Function<MenuEngine.PresetChoice, io.papermc.paper.registry.data.dialog.action.DialogActionCallback> pick =
-                choice -> (view0, audience) -> {
-                    Runnable run = () -> { if (done[0]) return; done[0] = true; chosen.accept(choice); };
-                    if (Bukkit.isPrimaryThread()) run.run();
-                    else if (isEnabled()) Bukkit.getScheduler().runTask(LumaMenuPlugin.this, run);
-                };
-            var options = net.kyori.adventure.text.event.ClickCallback.Options.builder()
-                .uses(1).lifetime(java.time.Duration.ofHours(1)).build();
-            List<ActionButton> buttons = new ArrayList<>();
-            for (int i = 0; i < view.labels().size(); i++) {
-                buttons.add(ActionButton.builder(Component.text(view.labels().get(i))).width(200)
-                    .tooltip(Component.text(Messages.tr("luma-menu-plugin.019")))
-                    .action(DialogAction.customClick(pick.apply(new MenuEngine.PresetChoice(MenuEngine.PresetAction.USE, i)), options)).build());
-                buttons.add(ActionButton.builder(Component.text(Messages.tr("luma-menu-plugin.018"), NamedTextColor.RED)).width(50)
-                    .action(DialogAction.customClick(pick.apply(new MenuEngine.PresetChoice(MenuEngine.PresetAction.DELETE, i)), options)).build());
-            }
-            if (view.canAdd())
-                buttons.add(ActionButton.builder(Component.text(Messages.tr("luma-menu-plugin.017"))).width(200)
-                    .tooltip(Component.text(Messages.tr("luma-menu-plugin.016")))
-                    .action(DialogAction.customClick(pick.apply(new MenuEngine.PresetChoice(MenuEngine.PresetAction.ADD, -1)), options)).build());
-            var cancel = ActionButton.builder(Component.text(Messages.tr("hit-surface.001"))).width(100)
-                .action(DialogAction.customClick(pick.apply(new MenuEngine.PresetChoice(MenuEngine.PresetAction.CANCEL, -1)), options)).build();
-            String note = view.labels().isEmpty() ? Messages.tr("luma-menu-plugin.015")
-                : Messages.tr("luma-menu-plugin.014", CalibrationPresets.MAX, (view.canAdd() ? Messages.tr("luma-menu-plugin.063") : Messages.tr("luma-menu-plugin.062")));
-            Dialog dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Component.text(Messages.tr("luma-menu-plugin.013"))).pause(false).canCloseWithEscape(true)
-                    .body(List.of(DialogBody.plainMessage(Component.text(note), 260))).build())
-                .type(DialogType.multiAction(buttons).columns(2).exitAction(cancel).build()));
-            ownDialogs.expect(player.getUniqueId());
-            try { player.showDialog(dialog); }
-            catch (RuntimeException error) { ownDialogs.cancel(player.getUniqueId()); throw error; }
+            dialogs.presets(player.getUniqueId(), view, chosen);
         }
         /** Reflection, so PlaceholderAPI stays optional. */
         @Override public String placeholders(Player player, String text) {

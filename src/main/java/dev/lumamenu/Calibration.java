@@ -25,8 +25,16 @@ final class Calibration {
     /** Cells across a refinement grid; 10x10 stays inside the Dialog body budget. */
     static final int REFINE_CELLS = 10;
     static final int PROBE_ROWS = 16, PROBE_HEIGHT = PROBE_ROWS * 9;
+    /**
+     * Padding of the Dialog plain-message widget around its text on 1.21.11 and later; earlier clients draw none
+     * ({@link ClientVersions#pad}). The widget is 9·rows + 2·pad high and sits at Y max(33, min(63, H − bottom − that))
+     * with bottom 15 (empty list grid) or 33 (notice footer); it scrolls by whatever exceeds H − bottom − 33.
+     */
+    static final int PAD = 4;
     /** GUI Y of probe row 0: body at 63, widget padding 4, hit glyphs 6 below the text top. */
-    static final int PROBE_TOP = 63 + 4 + 6;
+    static final int PROBE_TOP = probeTop(PAD);
+    /** GUI Y of probe row 0 for a widget padding of {@code pad}. */
+    static int probeTop(int pad) { return 63 + pad + 6; }
     /** The first (top-left) corner; the others are placed from the scale it shows (see Attempt). */
     static final List<Point> TARGETS = List.of(new Point(-.45, -.23), new Point(.45, -.23));
     /** Corners go at most this far out (tan units) and stay {@link #SIDE_ROOM} units from the body centre. */
@@ -37,28 +45,34 @@ final class Calibration {
      * pages) and {@code trail} below it. The whole body ends at the screen's bottom margin and never scrolls.
      * {@code screen} 0 is a v3 calibration: the old fixed 20-row body.
      */
-    record Frame(int screen, int extra, int trail) {
+    record Frame(int screen, int extra, int trail, int pad) {
         static final Frame LEGACY = new Frame(0, 0, 0);
         /** Kept free between the body and the header so a GUI height misjudged by a pixel or two still fits. */
         static final int MARGIN = 2;
         Frame {
-            if (screen != 0 && (screen < 200 || screen > 4000) || extra < 0 || trail < 0 || extra + trail > 400)
+            if (screen != 0 && (screen < 200 || screen > 4000) || extra < 0 || trail < 0 || extra + trail > 400
+                || pad != PAD && (pad != 0 || screen == 0))
                 throw new IllegalArgumentException(Messages.tr("calibration.013"));
         }
+        /** A frame measured on a client that pads the Dialog body (1.21.11 and later, and every v3/v4 entry). */
+        Frame(int screen, int extra, int trail) { this(screen, extra, trail, PAD); }
         /**
-         * The body is 9r+18 high (rows, widget padding, empty button grid) and must fit in screen−38 (header 33,
-         * bottom 5). It is that tall, so the native layout pins it to the bottom; the 20-row box then starts at
-         * GUI y screen−193−9·trail. Trailing rows keep the box near the screen centre as on a 252-high screen.
+         * The body is 9r+2·pad+10 high (rows, widget padding, empty button grid) and must fit in screen−38 (header
+         * 33, bottom 5). It is that tall, so the native layout pins it to the bottom; the 20-row box then starts at
+         * GUI y screen−189−pad−9·trail. Trailing rows keep the box near the screen centre as on a 252-high screen.
          */
         static Frame of(int screen) { return of(screen, MARGIN); }
-        static Frame of(int screen, int margin) {
-            int rows = Math.max(HitSurface.ROWS, Math.floorDiv(screen - 56 - margin, 9));
+        static Frame of(int screen, int margin) { return of(screen, margin, PAD); }
+        static Frame of(int screen, int margin, int pad) {
+            int rows = Math.max(HitSurface.ROWS, Math.floorDiv(screen - 48 - 2 * pad - margin, 9));
             int trail = Math.clamp(Math.round((screen / 2.0 - 126) / 9), 0, rows - HitSurface.ROWS);
-            return new Frame(screen, rows - HitSurface.ROWS - trail, trail);
+            return new Frame(screen, rows - HitSurface.ROWS - trail, trail, pad);
         }
         int rows() { return extra + HitSurface.ROWS + trail; }
         /** GUI Y of calibration-box row 0. */
-        int top() { return screen - 193 - 9 * trail; }
+        int top() { return screen - 189 - pad - 9 * trail; }
+        /** Whether this frame is the default one for its screen height (else a coarse large-GUI calibration). */
+        boolean standard() { return equals(of(screen, MARGIN, pad)); }
     }
     /** The calibration mapping in the player's frame. */
     record Result(Mapping mapping, Frame frame) {}
@@ -130,7 +144,8 @@ final class Calibration {
      */
     static final class Attempt {
         /** Tall-body rows for a guess g: fits without scrolling and stays bottom-pinned for heights g−8..g+13. */
-        static int heightRows(int guess) { return Math.max(PROBE_ROWS, Math.floorDiv(guess - 64, 9)); }
+        static int heightRows(int guess) { return heightRows(guess, PAD); }
+        static int heightRows(int guess, int pad) { return Math.max(PROBE_ROWS, Math.floorDiv(guess - 56 - 2 * pad, 9)); }
         private static final int HEIGHT_TRIES = 4;
         /**
          * First (top-left) corner of each range. A taller GUI puts the axis further down and spreads the corners wider,
@@ -142,6 +157,8 @@ final class Calibration {
             new Point(-.185, -.616), new Point(-.296, -.986), new Point(-.405, -1.35));
 
         private final int[] steps;
+        /** Dialog body padding of the client being measured (see {@link #PAD}). */
+        private final int pad;
         private final List<Point> samples = new ArrayList<>();
         private final List<Point> targets = new ArrayList<>(List.of(TARGETS.getFirst()));
         private int range;
@@ -153,10 +170,15 @@ final class Calibration {
 
         Attempt() { this(DEFAULT_CLICKS); }
         /** {@code clicks} per corner: 2, 3 or 4 (see {@link #STEPS}). */
-        Attempt(int clicks) {
+        Attempt(int clicks) { this(clicks, PAD); }
+        /** {@code pad}: the client's Dialog body padding, 4 or 0 ({@link ClientVersions#pad}). */
+        Attempt(int clicks, int pad) {
             steps = STEPS.get(clicks);
             if (steps == null) throw new IllegalArgumentException(Messages.tr("calibration.009"));
+            if (pad != PAD && pad != 0) throw new IllegalArgumentException(Messages.tr("calibration.013"));
+            this.pad = pad;
         }
+        int pad() { return pad; }
         int clicks() { return steps.length; }
         private boolean bottom() { return candidate != null; }
         int targetIndex() { return samples.size(); }
@@ -214,7 +236,7 @@ final class Calibration {
                 }
                 case 2 -> {
                     candidate = fitProbe(samples, targets);
-                    measure((int) Math.round(2 * (PROBE_TOP + candidate.oy)));
+                    measure((int) Math.round(2 * (probeTop(pad) + candidate.oy)));
                 }
                 case 3 -> area = around(targets.get(3));
                 default -> measured();
@@ -234,7 +256,7 @@ final class Calibration {
         /** Bottom corners on a tall body built for {@code guess}; their cells start around where they should land. */
         private void measure(int guess) {
             this.guess = guess;
-            tallRows = heightRows(guess);
+            tallRows = heightRows(guess, pad);
             double scale = candidate.scale;
             double side = Math.min(MAX_SIDE, SIDE_ROOM / scale), down = Math.min(MAX_DOWN, (guess / 2.0 - 24) / scale);
             if (down < MIN_TARGET_Y) throw new IllegalArgumentException(Messages.tr("calibration.004"));
@@ -246,7 +268,7 @@ final class Calibration {
         /** Cells around a bottom target's predicted place on the tall body (the guess may be off by tens of units). */
         private Box around(Point target) {
             double x = candidate.ox + candidate.scale * target.x;
-            double y = PROBE_TOP + candidate.oy + candidate.scale * target.y - (guess - 13 - 9 * tallRows);
+            double y = probeTop(pad) + candidate.oy + candidate.scale * target.y - (guess - 9 - pad - 9 * tallRows);
             int left = Math.clamp((long) Math.floor(x) - 48, 0, WIDTH - 1);
             int right = Math.clamp((long) Math.floor(x) + 48, left + 1, WIDTH);
             int top = Math.clamp((long) Math.floor(y) - 40, 0, 9 * tallRows - 1);
@@ -254,8 +276,8 @@ final class Calibration {
             return new Box(left, top, right - left, bottom - top);
         }
         /**
-         * The axis sits at GUI PROBE_TOP+oy (top corners) and oy' below tall row 0 (bottom corners), so that body starts
-         * at Y = PROBE_TOP+oy−10−oy', i.e. height = Y+23+9·rows. A body pinned to the header (Y 33, it overflowed) or
+         * The axis sits at GUI probeTop+oy (top corners) and oy' below tall row 0 (bottom corners), so that body starts
+         * at Y = probeTop+oy−(pad+6)−oy', i.e. height = Y+15+2·pad+9·rows. A body pinned to the header (Y 33, it overflowed) or
          * left at its preferred Y 63 (it was short) does not show the height: measure the bottom corners again.
          */
         private void measured() {
@@ -271,8 +293,8 @@ final class Calibration {
             double top = 0, low = 0;
             for (int i = 0; i < 2; i++) top += (samples.get(i).y - scale * targets.get(i).y) / 2;
             for (int i = 2; i < 4; i++) low += (samples.get(i).y - scale * targets.get(i).y) / 2;
-            int bodyY = (int) Math.round(PROBE_TOP + top - 10 - low);
-            int screen = bodyY + 23 + 9 * tallRows;
+            int bodyY = (int) Math.round(probeTop(pad) + top - (pad + 6) - low);
+            int screen = bodyY + 15 + 2 * pad + 9 * tallRows;
             // Coarser final cells blur bodyY by about a cell, so a pinned body must not pass for a free one.
             int slack = steps[steps.length - 1] - 1;
             boolean overflow = bodyY <= 33 + slack, shortBody = bodyY >= 62 - slack;
@@ -287,7 +309,7 @@ final class Calibration {
                 measure(shortBody || highest - lowest <= 21 ? lowest + 8 : highest - 13);
                 return;
             }
-            Frame frame = range != 0 && slack > 0 ? Frame.of(screen, 5) : Frame.of(screen);
+            Frame frame = Frame.of(screen, range != 0 && slack > 0 ? 5 : Frame.MARGIN, pad);
             // Both bodies are pinned to the same bottom: tall row r is frame row r − tallRows + 20 + trail.
             settled = new Result(new Mapping(scale, scale, ox, low + 180 - 9 * tallRows + 9 * frame.trail()), frame);
             complete = true;
@@ -365,12 +387,17 @@ final class Calibration {
     }
 
     record Entry(Mapping mapping, Frame frame) {}
-    /** v3 {@code 3 sx sy ox oy} (fixed 20-row body) or v4 {@code 4 sx sy ox oy H extra trail}. */
+    /**
+     * v3 {@code 3 sx sy ox oy} (fixed 20-row body), v4 {@code 4 sx sy ox oy H extra trail} (padded Dialog body) or
+     * v5 {@code 5 sx sy ox oy H extra trail pad} (only written for an unpadded body, i.e. clients before 1.21.11).
+     */
     static String encode(Mapping mapping, Frame frame) {
         Objects.requireNonNull(mapping);
         Objects.requireNonNull(frame);
         String base = mapping.sx + " " + mapping.sy + " " + mapping.ox + " " + mapping.oy;
-        return frame.screen() == 0 ? "3 " + base : "4 " + base + " " + frame.screen() + " " + frame.extra() + " " + frame.trail();
+        if (frame.screen() == 0) return "3 " + base;
+        String rows = base + " " + frame.screen() + " " + frame.extra() + " " + frame.trail();
+        return frame.pad() == PAD ? "4 " + rows : "5 " + rows + " " + frame.pad();
     }
     /** Null for v1/v2 entries, which must be calibrated again; malformed text throws IllegalArgumentException. */
     static Entry decode(String value) {
@@ -378,13 +405,14 @@ final class Calibration {
         // v1: the old 205-high surface; v2: measured through the spectator view, whose flying FOV
         // modifier (1.1) the camera rig no longer applies. Both must be calibrated again.
         if (fields[0].equals("1") || fields[0].equals("2")) return null;
-        // v3: fixed 20-row body; v4: probe-measured screen height and per-player rows.
-        if (!(fields[0].equals("3") && fields.length == 5 || fields[0].equals("4") && fields.length == 8))
+        // v3: fixed 20-row body; v4: probe-measured screen height and per-player rows; v5: v4 with the body padding.
+        if (!(fields[0].equals("3") && fields.length == 5 || fields[0].equals("4") && fields.length == 8
+              || fields[0].equals("5") && fields.length == 9))
             throw new IllegalArgumentException();
         return new Entry(new Mapping(Double.parseDouble(fields[1]), Double.parseDouble(fields[2]),
             Double.parseDouble(fields[3]), Double.parseDouble(fields[4])),
             fields.length == 5 ? Frame.LEGACY : new Frame(Integer.parseInt(fields[5]), Integer.parseInt(fields[6]),
-                Integer.parseInt(fields[7])));
+                Integer.parseInt(fields[7]), fields.length == 9 ? Integer.parseInt(fields[8]) : PAD));
     }
 
     static void atomicReplace(Path temp, Path file) throws IOException {

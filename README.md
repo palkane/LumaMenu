@@ -1,6 +1,6 @@
 # LumaMenu
 
-Paper/Leaf 26.3 菜单引擎：画面由只发给本人的展示实体绘制，点击和悬停由原版 Dialog 处理。玩家不用装模组，只需接收资源包。
+Paper/Leaf 1.21.6–26.3 菜单引擎：画面由只发给本人的展示实体绘制，点击和悬停由原版 Dialog 处理。玩家不用装模组，只需接收资源包。
 
 ## 功能
 
@@ -18,7 +18,7 @@ Paper/Leaf 26.3 菜单引擎：画面由只发给本人的展示实体绘制，�
 
 ## 运行环境
 
-Paper 或 Leaf 26.3、Java 25、PacketEvents 2.14.0；把 `plugins/LumaMenu/resourcepack/` 导出的资源包合并进服务器资源包。
+Paper 或 Leaf 1.21.6–26.3、Java 21+、PacketEvents 2.14.0；客户端 1.21.6–26.3（低于 26.3 只有兼容模式，各版本差别见指南）；把 `plugins/LumaMenu/resourcepack/` 导出的资源包合并进服务器资源包。
 
 ## 命令
 
@@ -42,7 +42,7 @@ Paper 或 Leaf 26.3、Java 25、PacketEvents 2.14.0；把 `plugins/LumaMenu/reso
 ./gradlew build
 ```
 
-需要 Java 25，依赖从 PaperMC 与 CodeMC 仓库下载。完整引擎检查（`./gradlew check`）还需要服务端：
+需要 Java 25 构建（产物是 Java 21 字节码，按 Paper 1.21.6 API 编译），依赖从 PaperMC 与 CodeMC 仓库下载。完整引擎检查（`./gradlew check`）还需要服务端：
 
 ```
 export LUMAMENU_LOCAL_CLASSPATH=<Paper/Leaf 26.3 服务端 jar 及其依赖库>

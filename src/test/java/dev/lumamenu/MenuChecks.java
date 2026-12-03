@@ -88,7 +88,7 @@ public final class MenuChecks {
         clientHud();
         lookDown();
         bodyCompaction();
-        ownDialogs();
+        packetDialogs();
         resources();
         images();
         RotationHitChecks.run(root);
@@ -465,6 +465,8 @@ public final class MenuChecks {
         rejects(() -> Calibration.fit(List.of(new Calibration.Point(128, 36), new Calibration.Point(326, 60)), List.of(new Calibration.Point(-.45, -.23), new Calibration.Point(.45, .23))),
             "axes that disagree by more than 15% are a missed click");
         frames();
+        unpaddedFrames();
+        clientGenerations();
         rejects(() -> Calibration.fit(List.of(new Calibration.Point(128, 36))), "one point is insufficient");
         rejects(() -> Calibration.fit(List.of(new Calibration.Point(128, 36), new Calibration.Point(128, 146)), List.of(new Calibration.Point(-.45, -.23), new Calibration.Point(.45, .23))),
             "zero horizontal extent rejected");
@@ -769,6 +771,10 @@ public final class MenuChecks {
             && lifts.stream().anyMatch(l -> l.control() == index.get("thin") && l.top() == -7),
             "lifts take only the 10 units above the first line, clipped");
         for (int i = 1; i < lifts.size(); i++) check(lifts.get(i - 1).top() <= lifts.get(i).top(), "lifts are drawn highest first");
+        var unpadded = HitSurface.lifts(page.regions(), page.surfaceOriginX(), rowTop, 0);
+        check(unpadded.stream().allMatch(l -> l.top() >= -6)
+            && unpadded.stream().anyMatch(l -> l.control() == index.get("straddle") && l.top() == -6),
+            "a client without body padding (before 1.21.11) only gets the 6 units inside the first line: " + unpadded);
         rejects(() -> HitSurface.liftGlyph(0), "lift glyphs stay above the row");
         rejects(() -> HitSurface.liftGlyph(-11), "lift glyphs stay inside the widget margin");
 
@@ -1004,6 +1010,64 @@ public final class MenuChecks {
             }
         check(skewed > 0, "fault control: a probe pinned above its fixed Y yields a wrong result the sweep would catch");
         return fixtures;
+    }
+    /**
+     * Clients before 1.21.11 (protocol ≤ 773) draw the Dialog body without padding: 9r high, text at the widget's
+     * top (measured on the real 1.21.6–1.21.10 Dialog screens). Frames, calibration and the stored entry follow.
+     */
+    private static void unpaddedFrames() throws Exception {
+        check(ClientVersions.supported(771) && ClientVersions.supported(777) && !ClientVersions.supported(770)
+            && !ClientVersions.supported(778), "clients 1.21.6 (771) to 26.3 (777) are supported");
+        check(ClientVersions.pad(773) == 0 && ClientVersions.pad(774) == Calibration.PAD && ClientVersions.pad(777) == Calibration.PAD,
+            "the Dialog body padding starts with 1.21.11");
+        check(!ClientVersions.cinematic(777, 772) && !ClientVersions.cinematic(772, 777) && ClientVersions.cinematic(773, 777),
+            "cinematic pages need the Mannequin (1.21.9) on server and client");
+        check(ClientVersions.server("1.21.6") == 771 && ClientVersions.server("1.21.8") == 772
+            && ClientVersions.server("26.1.2") == 775 && ClientVersions.server("26.3") == 777
+            && ClientVersions.server("1.21.5") == 0 && ClientVersions.server("26.4") == 0, "server versions map to protocols");
+        for (int screen = 238; screen <= 720; screen++) {
+            var frame = Calibration.Frame.of(screen, Calibration.Frame.MARGIN, 0);
+            int height = 9 * frame.rows() + 10, bodyY = screen - 5 - height;
+            check(frame.pad() == 0 && height <= screen - 38 - Calibration.Frame.MARGIN
+                && bodyY >= 33 + Calibration.Frame.MARGIN && bodyY <= 33 + Calibration.Frame.MARGIN + 8,
+                "an unpadded frame fits, pinned to the bottom, at " + screen);
+            check(frame.top() == bodyY + 6 + 9 * frame.extra(), "unpadded box top follows the frame rows at " + screen);
+            check(frame.standard(), "the default unpadded frame is standard at " + screen);
+        }
+        int settled = 0;
+        for (int screen = 240; screen <= 400; screen++)
+            for (int offset : new int[]{-12, 0, 12}) {
+                var probe = new Calibration.Mapping(200, 200, 226, screen / 2.0 - Calibration.probeTop(0) + offset);
+                if (probe.project(Calibration.TARGETS.getFirst()).y() < 0) continue;
+                var attempt = new Calibration.Attempt(3, 0);
+                for (int i = 0; i < 60 && !attempt.complete(); i++) {
+                    var point = probe.project(attempt.target());
+                    if (attempt.rows() != Calibration.PROBE_ROWS) {
+                        int height = 9 * attempt.rows() + 10;
+                        int bodyY = height > screen - 38 ? 33 : Math.min(63, screen - 5 - height);
+                        point = new Calibration.Point(point.x(), Calibration.probeTop(0) + point.y() - 6 - bodyY);
+                    }
+                    attempt.choose(cellAt(attempt, point));
+                }
+                var result = attempt.settled();
+                double top = screen - 189 - 9 * result.frame().trail();
+                check(result.frame().pad() == 0 && Math.abs(result.frame().screen() - screen) <= 1
+                    && Math.abs(result.mapping().oy() - (Calibration.probeTop(0) + probe.oy() - top)) <= 1,
+                    "calibration on an unpadded body measures a " + screen + "-high screen with the centre off by " + offset);
+                settled++;
+            }
+        check(settled > 300, "unpadded calibration covered the screen grid");
+        var mapping = new Calibration.Mapping(201.5, 201.5, 230.25, 88.5);
+        var unpadded = Calibration.Frame.of(300, Calibration.Frame.MARGIN, 0);
+        String stored = Calibration.encode(mapping, unpadded);
+        check(stored.startsWith("5 ") && Calibration.decode(stored).equals(new Calibration.Entry(mapping, unpadded)),
+            "an unpadded calibration is stored as v5 and read back: " + stored);
+        String padded = Calibration.encode(mapping, Calibration.Frame.of(300));
+        check(padded.startsWith("4 ") && Calibration.decode(padded).frame().pad() == Calibration.PAD,
+            "padded calibrations keep the v4 entry");
+        rejects(() -> new Calibration.Frame(0, 0, 0, 0), "the fixed v3 body is always padded");
+        rejects(() -> new Calibration.Frame(300, 1, 1, 2), "the padding is 0 or 4");
+        rejects(() -> new Calibration.Attempt(3, 2), "calibration pads 0 or 4");
     }
     private static void cornerClicks(Calibration.Attempt attempt, int screen, Calibration.Mapping probe) {
         for (int i = 0; i < 60 && !attempt.complete(); i++)
@@ -2526,6 +2590,33 @@ public final class MenuChecks {
         }
     }
 
+    /** A calibration fits only clients with the same Dialog body padding; enhanced mode needs the 26.3 shaders. */
+    private static void clientGenerations() throws Exception {
+        Path dir = Files.createTempDirectory(root, "generations-"), layouts = dir.resolve("layouts");
+        Files.createDirectories(layouts);
+        Files.copy(Path.of("src/main/resources/defaults/zh_CN/layouts/calibration-check.yml"), layouts.resolve("calibration-check.yml"));
+        Client client = new Client();
+        Owner owner = new Owner();
+        Host host = new Host();
+        var align = new Calibration.Store(dir.resolve("calibration.properties"));
+        var cache = new MenuCache(dir.resolve("compiled.json.gz"));
+        cache.save(MenuCache.compile(Layouts.load(layouts), align.all(), 2));
+        var engine = new MenuEngine(owner.plugin, host, displays((player, packet) -> serialize(packet)), align, cache,
+            cache.read(), new RenderPreferences(dir.resolve("render-modes.properties")));
+        align.save(client.id, MAPPING, Calibration.Frame.of(300));
+        check(engine.calibrated(client.player), "a padded calibration fits a padded client");
+        host.pad = 0;
+        check(!engine.calibrated(client.player), "a client before 1.21.11 must calibrate again over a padded calibration");
+        align.save(client.id, MAPPING, Calibration.Frame.of(300, Calibration.Frame.MARGIN, 0));
+        check(engine.calibrated(client.player), "an unpadded calibration fits the unpadded client");
+        host.pad = Calibration.PAD;
+        check(!engine.calibrated(client.player), "and not a padded one");
+        engine.mode(client.player, RenderMode.ENHANCED);
+        check(engine.mode(client.player) == RenderMode.ENHANCED, "26.3 clients may use enhanced mode");
+        host.enhanced = false;
+        check(engine.mode(client.player) == RenderMode.COMPATIBLE, "older clients are drawn compatibly whatever they chose");
+        rejects(() -> engine.mode(client.player, RenderMode.ENHANCED), "older clients cannot choose enhanced mode");
+    }
     private static void calibrationCheck() throws Exception {
         Path dir = Files.createTempDirectory(root, "calibration-check-"), layouts = dir.resolve("layouts");
         Files.createDirectories(layouts);
@@ -5266,6 +5357,38 @@ public final class MenuChecks {
             for (String shader : List.of("item", "entity", "text", "position_color", "glint"))
                 check(archive.getEntry("assets/minecraft/shaders/core/" + shader + ".vsh") != null,
                     "enhanced menu exports matching shader pipeline " + shader);
+            JsonObject meta = JsonParser.parseString(new String(archive.getInputStream(archive.getEntry("pack.mcmeta"))
+                .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject info = meta.getAsJsonObject("pack");
+            check(info.get("pack_format").getAsInt() == 63
+                && info.getAsJsonObject("supported_formats").get("min_inclusive").getAsInt() == 63
+                && info.getAsJsonObject("supported_formats").get("max_inclusive").getAsInt() == 97
+                && info.get("min_format").toString().equals("[63,0]") && info.get("max_format").toString().equals("[97,1]"),
+                "the pack is for formats 63 (1.21.6) to 97.1 (26.3), in both the old and the new fields: " + info);
+            Set<Integer> formats = new TreeSet<>();
+            for (var element : meta.getAsJsonObject("overlays").getAsJsonArray("entries")) {
+                JsonObject entry = element.getAsJsonObject();
+                String directory = entry.get("directory").getAsString();
+                int min = entry.getAsJsonObject("formats").get("min_inclusive").getAsInt();
+                int max = entry.getAsJsonObject("formats").get("max_inclusive").getAsInt();
+                check(entry.getAsJsonArray("min_format").get(0).getAsInt() == min
+                    && entry.getAsJsonArray("max_format").get(0).getAsInt() == max, "overlay ranges agree: " + entry);
+                for (int format = min; format <= max; format++) check(formats.add(format), "overlays do not overlap at " + format);
+                for (String shader : List.of("entity.vsh", "entity.fsh", "glint.vsh", "position_color.vsh", "gui.vsh",
+                        "position_tex_color.vsh"))
+                    check(archive.getEntry(directory + "/assets/minecraft/shaders/core/" + shader) != null,
+                        directory + " puts back or ports " + shader);
+                check(archive.getEntry(directory + "/assets/minecraft/shaders/core/rendertype_text.vsh") != null
+                    ^ archive.getEntry(directory + "/assets/minecraft/shaders/core/text.vsh") != null,
+                    directory + " ports the text shader of its generation");
+                String blur = new String(archive.getInputStream(archive.getEntry(directory
+                    + "/assets/minecraft/post_effect/blur.json")).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                check(blur.contains("\"fragment_shader\":\"minecraft:post/blit\"")
+                    && blur.contains(min < 69 ? "minecraft:post/blit\",\"fragment" : "minecraft:core/screenquad"),
+                    directory + " replaces the menu blur with that generation's vanilla blit");
+            }
+            check(formats.equals(new TreeSet<>(java.util.stream.IntStream.range(63, 97).boxed().toList())),
+                "overlays cover every older format once; 97 is the base: " + formats);
             for (String suffix : List.of("", "_disabled", "_highlighted")) {
                 var icon = ImageIO.read(archive.getInputStream(archive.getEntry(
                     "assets/minecraft/textures/gui/sprites/dialog/warning_button" + suffix + ".png")));
@@ -5303,14 +5426,14 @@ public final class MenuChecks {
         }
         MenuResources.export(root.resolve("export"), true, false, true, false, ImageCatalog.EMPTY, List.of());
         try (ZipFile archive = new ZipFile(zip.toFile())) {
-            check(archive.getEntry("assets/minecraft/shaders/core/position_tex_color.vsh") == null
+            check(archive.stream().noneMatch(e -> e.getName().endsWith("assets/minecraft/shaders/core/position_tex_color.vsh"))
                     && archive.getEntry("assets/minecraft/shaders/core/gui.vsh") != null,
                 "without escape-footer there is no hidden button, so the sprite shader stays vanilla");
         }
         MenuResources.export(root.resolve("export"), true, false, false, ImageCatalog.EMPTY, List.of());
         try (ZipFile archive = new ZipFile(zip.toFile())) {
-            check(archive.stream().noneMatch(e -> e.getName().startsWith("assets/minecraft/shaders/core/gui.")),
-                "hide-focus-outline off leaves the vanilla GUI shader");
+            check(archive.stream().noneMatch(e -> e.getName().contains("assets/minecraft/shaders/core/gui.")),
+                "hide-focus-outline off leaves the vanilla GUI shader, also in the older clients' overlays");
         }
         try (ZipFile archive = new ZipFile(zip.toFile())) {
             check(archive.getEntry("assets/minecraft/textures/gui/sprites/hud/crosshair.png") == null,
@@ -5470,17 +5593,53 @@ public final class MenuChecks {
         Files.writeString(Path.of("build/native-evidence/body-compaction.json"), sizes.toString());
         System.out.println("Dialog body compaction: " + sizes);
     }
-    private static void ownDialogs() throws Exception {
-        var own = new OwnDialogs();
+    private static void packetDialogs() throws Exception {
+        List<com.github.retrooper.packetevents.wrapper.PacketWrapper<?>> sent = new ArrayList<>();
+        var dialogs = new PacketDialogs((id, packet) -> sent.add(packet));
         UUID a = UUID.randomUUID(), b = UUID.randomUUID();
-        check(!own.consume(a), "foreign Dialogs are decoded when none of ours is pending");
-        own.expect(a); own.expect(a);
-        check(!own.consume(b), "pending own Dialogs are per player");
-        check(own.consume(a) && own.consume(a) && !own.consume(a), "each queued own Dialog skips exactly one decode");
-        own.expect(a); own.cancel(a);
-        check(!own.consume(a), "a failed show does not hide the next foreign Dialog");
-        own.expect(a); own.clear(a);
-        check(!own.consume(a), "ending a session drops stale own-Dialog markers");
+        List<Map<String, String>> submitted = new ArrayList<>();
+        int[] cancelled = {0};
+        dialogs.form(a, new MenuEngine.FormView("T", "OK", "Back", List.of(new MenuEngine.Input("pet-name", "Name", "", 16),
+            new MenuEngine.Input("note", "Note", "x", 16))), submitted::add, () -> cancelled[0]++);
+        var form = (com.github.retrooper.packetevents.protocol.dialog.MultiActionDialog)
+            ((MenuDialogPacket) sent.getLast()).getDialog();
+        var submit = (com.github.retrooper.packetevents.protocol.dialog.action.DynamicCustomAction)
+            form.getActions().getFirst().getAction();
+        check(submit.getId().getNamespace().equals("lumamenu") && submit.getId().getKey().startsWith("dialog/")
+            && submit.getId().getKey().endsWith("/submit"), "form submit is a lumamenu dynamic custom action: " + submit.getId());
+        var values = new com.github.retrooper.packetevents.protocol.nbt.NBTCompound();
+        values.setTag("f0", new com.github.retrooper.packetevents.protocol.nbt.NBTString("Rex"));
+        values.setTag("f1", new com.github.retrooper.packetevents.protocol.nbt.NBTString("good"));
+        String path = submit.getId().getKey(), cancel = path.substring(0, path.length() - "submit".length()) + "cancel";
+        check(!dialogs.click(a, "action/x/0", values), "menu actions are left to the engine");
+        check(dialogs.click(b, path, values) && submitted.isEmpty(), "another player's click does not submit the form");
+        check(dialogs.click(a, "dialog/other/submit", values) && submitted.isEmpty(), "a stale Dialog id is ignored");
+        check(dialogs.click(a, path, values) && submitted.equals(List.of(Map.of("pet-name", "Rex", "note", "good"))),
+            "submit maps input names back to layout keys: " + submitted);
+        check(dialogs.click(a, path, values) && dialogs.click(a, cancel, values) && submitted.size() == 1
+            && cancelled[0] == 0, "a shown form answers its first click only");
+        dialogs.form(a, new MenuEngine.FormView("T", "OK", "Back", List.of()), submitted::add, () -> cancelled[0]++);
+        String next = ((com.github.retrooper.packetevents.protocol.dialog.action.DynamicCustomAction)
+            ((com.github.retrooper.packetevents.protocol.dialog.MultiActionDialog) ((MenuDialogPacket) sent.getLast())
+                .getDialog()).getActions().getFirst().getAction()).getId().getKey();
+        dialogs.hide(a);
+        check(sent.getLast() instanceof com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerClearDialog
+            && dialogs.click(a, next, values) && submitted.size() == 1, "hiding drops the pending form");
+        List<MenuEngine.PresetChoice> chosen = new ArrayList<>();
+        dialogs.presets(a, new MenuEngine.PresetView(List.of("one", "two"), true), chosen::add);
+        var list = (com.github.retrooper.packetevents.protocol.dialog.MultiActionDialog)
+            ((MenuDialogPacket) sent.getLast()).getDialog();
+        check(list.getActions().size() == 5, "two presets with use/delete plus add");
+        String delete = ((com.github.retrooper.packetevents.protocol.chat.clickevent.CustomClickEvent)
+            ((com.github.retrooper.packetevents.protocol.dialog.action.StaticAction) list.getActions().get(3).getAction())
+                .getClickEvent()).getId().getKey();
+        check(dialogs.click(a, delete, null) && chosen.equals(List.of(new MenuEngine.PresetChoice(MenuEngine.PresetAction.DELETE, 1))),
+            "preset buttons carry their action and index: " + chosen);
+        var menu = PacketDialogs.menu(Component.text("x"), ClickEvent.custom(Key.key("lumamenu", "action/n/0"),
+            net.kyori.adventure.nbt.api.BinaryTagHolder.binaryTagHolder("{}")), 462, MenuEngine.Close.HIDDEN, false);
+        check(menu instanceof com.github.retrooper.packetevents.protocol.dialog.NoticeDialog notice
+            && notice.getAction().getButton().getWidth() == 1 && notice.getCommon().isCanCloseWithEscape(),
+            "a hidden-footer menu is a notice whose 1-wide button only carries Esc");
     }
     private static void fixture(String name, List<Layouts.Control> controls) throws Exception {
         fixture(name, controls, 452, 180, 0, 0, HitSurface.ROWS, HitSurface.ADVANCE, HitSurface.BODY_WIDTH,
@@ -5659,6 +5818,10 @@ public final class MenuChecks {
         int hides, begins, ends, clicks = 3;
         boolean corner = true, failShow, lookAllowed, escapeFooter;
         String notice = "";
+        int pad = Calibration.PAD;
+        boolean enhanced = true;
+        public int dialogPad(UUID player) { return pad; }
+        public boolean enhanced(UUID player) { return enhanced; }
         public String screenNotice() { return notice; }
         public int calibrationClicks() { return clicks; }
         final List<Boolean> looks = new ArrayList<>();
