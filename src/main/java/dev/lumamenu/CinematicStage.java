@@ -16,9 +16,7 @@ import org.bukkit.block.TileState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Levelled;
 import org.bukkit.block.structure.StructureRotation;
-import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -43,8 +41,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * back when the camera is home. {@code set}: a structure file ({@code sets/<name>.nbt}) built in that space for the
  * viewer alone, its bottom layer on the block they stand on and its middle column at their feet, turned whole quarter
  * turns so its north side lies the way they faced; its air is the space's air or light.
- * {@code hide-entities}: other players and living entities but armor stands (decoration, and the carriers of cosmetic
- * models) are untracked for the viewer, and new ones are not tracked until the camera is home.
+ * {@code hide-entities}: every other entity (players, mobs, armor stands, item frames, displays and the furniture built
+ * on them) but the viewer's vehicles and riders is untracked for the viewer, so nothing of the world stands in the
+ * cleared space or the set; new ones are not tracked until the camera is home.
  */
 final class CinematicStage implements DisplayRenderer.Stage, Listener {
 
@@ -235,7 +234,7 @@ final class CinematicStage implements DisplayRenderer.Stage, Listener {
         riders(player, kept);
         state.kept = Set.copyOf(kept);
         state.hiding = true;
-        for (LivingEntity entity : player.getWorld().getLivingEntities())
+        for (Entity entity : player.getWorld().getEntities())
             if (hides(player, state, entity) && entity.isTrackedBy(player)) {
                 player.hideEntity(plugin, entity);
                 state.hidden.add(entity);
@@ -250,8 +249,7 @@ final class CinematicStage implements DisplayRenderer.Stage, Listener {
     }
 
     private static boolean hides(Player viewer, State state, Entity entity) {
-        return entity instanceof LivingEntity && !(entity instanceof ArmorStand) && entity != viewer
-            && !state.kept.contains(entity.getEntityId());
+        return entity != viewer && !state.kept.contains(entity.getEntityId());
     }
 
     /** Entities that come near while the camera is out stay untracked; the tracker retries once it is home. */

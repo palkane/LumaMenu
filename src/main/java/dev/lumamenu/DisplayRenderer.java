@@ -950,6 +950,11 @@ final class DisplayRenderer {
         return false;
     }
 
+    /** Whether a closed menu is still leaving the player's screen: a return flight or an exit motion. */
+    boolean leaving(Player player) {
+        return returning.containsKey(player.getUniqueId()) || leaving.containsKey(player.getUniqueId());
+    }
+
     /** Ends a return flight at once (a new menu or calibration is about to begin for the player). */
     void settle(Player player) {
         Shot shot = returning.get(player.getUniqueId());

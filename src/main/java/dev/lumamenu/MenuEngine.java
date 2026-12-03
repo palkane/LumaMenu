@@ -141,6 +141,8 @@ final class MenuEngine implements LumaMenuApi {
     private final ClientMods clients;
     private MenuCache.State compiled;
     private final Map<UUID, Session> sessions = new HashMap<>();
+    /** {@link #afterClose} calls waiting for the player's closed menu to leave the screen. */
+    private final Map<UUID, List<Runnable>> leaving = new HashMap<>();
     private final Map<UUID, Stamp> stamps = new ConcurrentHashMap<>();
     private final ActionTokens tokens = new ActionTokens();
     /** Players who see their real Dialog hit areas tinted; in memory only. */
@@ -1286,6 +1288,20 @@ final class MenuEngine implements LumaMenuApi {
         host.requireMain();
         return displays.shot(player, shot);
     }
+    @Override public void afterClose(Player player, Runnable then) {
+        host.requireMain();
+        if (!displays.leaving(player)) { then.run(); return; }
+        leaving.computeIfAbsent(player.getUniqueId(), id -> new ArrayList<>()).add(then);
+    }
+    /** The closed menu has left the player's screen. */
+    private void left(Player player) {
+        List<Runnable> waiting = leaving.remove(player.getUniqueId());
+        if (waiting == null) return;
+        for (Runnable then : waiting) {
+            try { then.run(); }
+            catch (RuntimeException error) { host.failure(error); }
+        }
+    }
     @Override public boolean stopTimeline(Player player) {
         host.requireMain();
         Session session = sessions.get(player.getUniqueId());
@@ -1344,6 +1360,7 @@ final class MenuEngine implements LumaMenuApi {
         Runnable end = () -> {
             try { host.end(player); }
             catch (RuntimeException error) { host.failure(error); }
+            left(player);
         };
         boolean deferred = false;
         // On a plain close (button, Esc) a cinematic camera flies back first; the client restore runs when it lands.

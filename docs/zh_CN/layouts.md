@@ -159,4 +159,4 @@ signals:
 
 ## 镜头页
 
-页面写 `cinematic: true` 或设置项，玩家的镜头会飞出并显示一个玩家替身：`distance`、`side`、`height`、`pitch`、`ticks`、`slide`、`orbit`、`subject-height`、`subject-radius`、`look-at-camera`、`shots.<名字>`（其他机位，经 API 切换）、`clear-view`（只对本人隐藏玩家周围方块）、`light: 1..15`、`set: <名字>`（对本人搭出 `sets/<名字>.nbt`）、`fade: <tick>`（换场黑屏）、`backdrop: '#RRGGBB'`、`hide-entities`。世界本身不改动，所有方块和实体变化只发给本人。
+页面写 `cinematic: true` 或设置项，玩家的镜头会飞出并显示一个玩家替身：`distance`、`side`、`height`、`pitch`、`ticks`、`slide`、`orbit`、`subject-height`、`subject-radius`、`look-at-camera`、`shots.<名字>`（其他机位，经 API 切换）、`clear-view`（只对本人隐藏玩家周围方块）、`light: 1..15`、`set: <名字>`（对本人搭出 `sets/<名字>.nbt`）、`fade: <tick>`（换场黑屏）、`backdrop: '#RRGGBB'`、`hide-entities`（只对本人隐藏其他所有实体：玩家、生物、盔甲架、物品展示框、展示实体与家具）。世界本身不改动，所有方块和实体变化只发给本人。

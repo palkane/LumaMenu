@@ -29,6 +29,7 @@ LumaMenuApi.Handle handle = menus.open(this, player, "shop",
 | `play(player, loop)` / `stop(player, loop)` | 当前页 `motion:` 里的循环 |
 | `timeline(player, id)` / `stopTimeline(player)` | 时间线 |
 | `shot(player, name)` / `redressStandIn(player)` | 切换镜头机位 / 重发替身装备 |
+| `afterClose(player, then)` | 关闭的菜单离开画面后（镜头飞回、退场动效播完）再执行 `then`；关闭后要接着开下一个菜单时在这里开 |
 
 ## Handle
 
