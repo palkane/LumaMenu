@@ -36,7 +36,7 @@ final class MenuEngine implements LumaMenuApi {
         default void end(Player player) {}
         /**
          * The whole menu, calibration included (with or without the client mod, across camera-rig hand-overs): the
-         * client's HUD and new chat are hidden ({@link HudMask}) until {@link #unmask}.
+         * client's boss bars, sidebar, title and action bar are hidden ({@link HudMask}) until {@link #unmask}.
          */
         default void mask(Player player) {}
         default void unmask(Player player) {}
