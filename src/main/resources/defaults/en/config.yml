@@ -74,7 +74,7 @@ hide-experience-bar: true
 #   "<font:lumamenu:crosshair><#FC04F8>\uE000\uE001</#FC04F8></font>"
 # U+E000 is the crosshair and U+E001 takes its width back, so the action bar width does not change; no bold or shadow
 # color. The pack shader draws it at the screen centre. While a menu is open the whole action bar is hidden from that
-# player (with the other HUD: boss bars, sidebar, title, new chat), and on close the crosshair comes back at once.
+# player (with boss bars, the sidebar and the title), and on close the crosshair comes back at once.
 # Reload and rebuild the merged pack after changing it.
 replace-crosshair: false
 

@@ -4619,18 +4619,15 @@ public final class MenuChecks {
         check(ClientHud.withoutCrosshair(plain) == plain, "action bars without the crosshair font are left as they are");
     }
 
-    /** Boss bars, sidebar, title, action bar and new chat hidden while a menu is open and given back after it. */
+    /** Boss bars, sidebar, title and action bar hidden while a menu is open and given back after it; chat is not touched. */
     private static void hudMask() throws Exception {
         Object user = new Object();
         List<PacketWrapper<?>> sent = new ArrayList<>();
-        List<Object> raw = new ArrayList<>(), released = new ArrayList<>();
         List<Runnable> later = new ArrayList<>();
         List<Long> delays = new ArrayList<>();
         var time = new java.util.concurrent.atomic.AtomicLong(1_000_000_000L);
         HudMask mask = new HudMask(new HudMask.Wire() {
             public void send(Object u, PacketWrapper<?> packet) { check(u == user, "sends go to the masked user"); serialize(packet); sent.add(packet); }
-            public void sendRaw(Object u, Object buffer) { raw.add(buffer); }
-            public void release(Object buffer) { released.add(buffer); }
             public void run(Object u, Runnable task) { task.run(); }
             public void later(Runnable task, long ticks) { later.add(task); delays.add(ticks); }
             public long nanoTime() { return time.get(); }
@@ -4652,10 +4649,10 @@ public final class MenuChecks {
         mask.times(user, 5, 40, 10);
         mask.subtitle(user, Component.text("sub"));
         check(!mask.title(user, Component.text("Big")), "titles pass without a menu");
-        check(!mask.hidden(user) && !mask.hiding(user) && !mask.hold(user, "early"), "chat is not held without a menu");
+        check(!mask.hidden(user), "nothing is hidden without a menu");
 
         mask.hide(user, true);
-        check(mask.hidden(user) && mask.hiding(user), "a menu hides the HUD");
+        check(mask.hidden(user), "a menu hides the HUD");
         check(sent.size() == 4 && sent.get(0) instanceof WrapperPlayServerBossBar remove
                 && remove.getAction() == WrapperPlayServerBossBar.Action.REMOVE && remove.getUUID().equals(barId)
                 && sent.get(1) instanceof WrapperPlayServerDisplayScoreboard clear && clear.getPosition() == 1
@@ -4685,14 +4682,10 @@ public final class MenuChecks {
         mask.display(user, 1, "side2");
         ticks.accept(10);
         mask.actionBar(user, Component.text("old"));
-        check(mask.hold(user, "c1") && mask.hold(user, "c2"), "new chat is held while hidden");
-        mask.say(user, Component.text("own"));
-        check(sent.getLast() instanceof WrapperPlayServerSystemChatMessage own && !own.isOverlay(),
-            "LumaMenu's own messages go out at once");
 
         sent.clear();
         mask.show(user);
-        check(!mask.hidden(user) && !mask.hiding(user), "closing shows the HUD again");
+        check(!mask.hidden(user), "closing shows the HUD again");
         var restored = sent.stream().filter(WrapperPlayServerBossBar.class::isInstance).map(WrapperPlayServerBossBar.class::cast).toList();
         check(restored.size() == 1 && restored.getFirst().getAction() == WrapperPlayServerBossBar.Action.ADD
                 && restored.getFirst().getUUID().equals(barId) && restored.getFirst().getHealth() == .25f
@@ -4718,8 +4711,6 @@ public final class MenuChecks {
         var bar = sent.stream().filter(WrapperPlayServerActionBar.class::isInstance).map(WrapperPlayServerActionBar.class::cast).toList();
         check(bar.size() == 1 && PlainTextComponentSerializer.plainText().serialize(bar.getFirst().getActionBarText())
                 .equals("old" + ClientHud.CROSSHAIR), "a fresh action bar comes back with the HUD crosshair");
-        check(raw.equals(List.of("c1", "c2")) && sent.getLast() instanceof WrapperPlayServerActionBar,
-            "held chat goes out in order after the HUD");
         sent.clear();
         later.getFirst().run();
         check(sent.size() == 1 && sent.getFirst() instanceof WrapperPlayServerSetTitleTimes real
@@ -4753,16 +4744,8 @@ public final class MenuChecks {
         mask.show(user);
         mask.hide(user, true);
         check(mask.hidden(user), "reopening right after closing hides again");
-        raw.clear();
-        for (int i = 0; i < HudMask.HOLD_LIMIT; i++) check(mask.hold(user, i), "chat is held up to the limit");
-        check(!mask.hold(user, "over") && raw.size() == HudMask.HOLD_LIMIT && !mask.hold(user, "after"),
-            "past the limit held chat goes out in order and the rest passes");
-        mask.show(user);
-        mask.hide(user, true);
-        check(mask.hold(user, "q1"), "the next menu holds chat again");
         mask.forget(user);
-        check(released.equals(List.of("q1")) && !mask.hidden(user) && !mask.hiding(user) && !mask.showsSidebar(user),
-            "a closed connection releases held chat unsent and forgets the mirror");
+        check(!mask.hidden(user) && !mask.showsSidebar(user), "a closed connection forgets the mirror");
         int before = sent.size();
         mask.show(user);
         check(sent.size() == before, "showing a forgotten connection sends nothing");

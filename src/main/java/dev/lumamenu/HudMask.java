@@ -8,7 +8,6 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDi
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetTitleSubtitle;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetTitleText;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetTitleTimes;
-import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 
@@ -17,17 +16,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The HUD a menu sits under, hidden from one client with packets while a menu or calibration is open and given back
- * after it: boss bars, the sidebar (and the team-colour sidebars), title and subtitle, the action bar and new chat.
- * The client draws all of them behind any screen, the menu's Dialog included.
+ * after it: boss bars, the sidebar (and the team-colour sidebars), title and subtitle, and the action bar. The client
+ * draws all of them behind any screen, the menu's Dialog included. Chat stays visible: notices arrive there.
  * <ul>
  *   <li>Boss bars, sidebar display slots and the title are mirrored for every connection, so what showed before the
  *   menu comes back. While hidden their packets only update the mirror; closing sends the mirror (a title for its
  *   remaining time only).</li>
  *   <li>The action bar is cleared; the latest one sent meanwhile comes back while still fresh, with the HUD crosshair
  *   (see {@link ClientHud}) when {@code replace-crosshair} is on.</li>
- *   <li>Chat lines already on screen cannot be taken back: no packet clears the client's chat. New chat packets are
- *   held as encoded and sent in order on closing, so player chat keeps its global index (the client disconnects on a
- *   gap or reordering). LumaMenu's own messages ({@link #say}) go out at once.</li>
  * </ul>
  * A connection's mirror is only touched on its event loop (the packet listener and {@link Wire#run}), which keeps
  * hiding and restoring in order with the packets around them.
@@ -36,9 +32,6 @@ final class HudMask {
     interface Wire {
         /** Sends past every packet listener; called on the user's event loop. */
         void send(Object user, PacketWrapper<?> packet);
-        /** Sends an encoded packet (id and payload) past every packet listener and takes the buffer. */
-        void sendRaw(Object user, Object buffer);
-        void release(Object buffer);
         /** Runs on the user's event loop, at once when already there. */
         void run(Object user, Runnable task);
         /** Runs on the server thread after {@code ticks}. */
@@ -49,11 +42,6 @@ final class HudMask {
     static final int FADE_IN = 10, STAY = 70, FADE_OUT = 20;
     /** Display slots the client draws on the right: the sidebar and the sixteen team-colour sidebars. */
     static boolean sidebar(int slot) { return slot == 1 || slot >= 3 && slot <= 18; }
-    /**
-     * Held chat packets beyond this are let through after the held ones: the server disconnects a player with 4096
-     * unacknowledged chat messages, and a client acknowledges only what it received.
-     */
-    static final int HOLD_LIMIT = 1024;
     private static final long TICK_NANOS = 50_000_000L;
     /** The client shows an action bar for 60 ticks; one younger than this comes back on closing. */
     private static final long ACTION_BAR_FRESH_NANOS = 2_000_000_000L;
@@ -71,14 +59,12 @@ final class HudMask {
         long titleEnd;
         /** Counts title packets, so a later restore of the fade times knows whether a newer title came. */
         int titles;
-        /** Set on the server thread when a menu asks to hide, so LumaMenu's own messages already bypass the hold. */
+        /** What the server thread last asked for; a hide or show task that arrives after the other is skipped. */
         volatile boolean wanted;
         boolean hidden;
         boolean crosshair;
         Component actionBar;
         long actionBarTime;
-        final List<Object> held = new ArrayList<>();
-        boolean overflow;
     }
 
     private final Wire wire;
@@ -97,7 +83,6 @@ final class HudMask {
             state.hidden = true;
             state.crosshair = crosshair;
             state.actionBar = null;
-            state.overflow = false;
             for (UUID id : state.bars.keySet())
                 wire.send(user, new WrapperPlayServerBossBar(id, WrapperPlayServerBossBar.Action.REMOVE));
             for (int slot : state.sidebars.keySet()) wire.send(user, new WrapperPlayServerDisplayScoreboard(slot, ""));
@@ -107,7 +92,7 @@ final class HudMask {
         });
     }
 
-    /** Server thread: the menu has gone; everything hidden or held comes back. */
+    /** Server thread: the menu has gone; everything hidden comes back. */
     void show(Object user) {
         State state = states.get(user);
         if (state == null) return;
@@ -133,7 +118,6 @@ final class HudMask {
                 bar = bar == null ? ClientHud.CROSSHAIR_TEXT
                     : ClientHud.withoutCrosshair(bar) != bar ? bar : bar.append(ClientHud.CROSSHAIR_TEXT);
             if (bar != null) wire.send(user, new WrapperPlayServerActionBar(bar));
-            flush(user, state);
         });
     }
 
@@ -156,22 +140,6 @@ final class HudMask {
             if (states.get(user) != state || state.titles != titles) return;
             wire.send(user, new WrapperPlayServerSetTitleTimes(state.fadeIn, state.stay, state.fadeOut));
         }), left + TIMES_MARGIN);
-    }
-
-    private void flush(Object user, State state) {
-        for (Object buffer : state.held) wire.sendRaw(user, buffer);
-        state.held.clear();
-    }
-
-    /** Server thread: whether LumaMenu's own messages must bypass the hold ({@link #say}). */
-    boolean hiding(Object user) {
-        State state = states.get(user);
-        return state != null && state.wanted;
-    }
-
-    /** Server thread: a LumaMenu message while hiding, shown at once and not held. */
-    void say(Object user, Component text) {
-        wire.run(user, () -> wire.send(user, new WrapperPlayServerSystemChatMessage(false, text)));
     }
 
     /** Event loop: whether this connection's HUD is hidden now. */
@@ -273,30 +241,9 @@ final class HudMask {
         state.actionBarTime = wire.nanoTime();
     }
 
-    /**
-     * Event loop, an encoded chat packet while hidden: true when held (the mask then owns the buffer). Past
-     * {@link #HOLD_LIMIT} the held ones are sent now and the rest of this menu's chat passes.
-     */
-    boolean hold(Object user, Object buffer) {
-        State state = states.get(user);
-        if (state == null || !state.hidden || state.overflow) return false;
-        if (state.held.size() >= HOLD_LIMIT) {
-            state.overflow = true;
-            flush(user, state);
-            return false;
-        }
-        state.held.add(buffer);
-        return true;
-    }
-
-    /** The connection closed: its mirror goes and held chat is released unsent. */
+    /** The connection closed: its mirror goes. */
     void forget(Object user) {
         State state = states.remove(user);
-        if (state == null) return;
-        state.wanted = false;
-        wire.run(user, () -> {
-            for (Object buffer : state.held) wire.release(buffer);
-            state.held.clear();
-        });
+        if (state != null) state.wanted = false;
     }
 }

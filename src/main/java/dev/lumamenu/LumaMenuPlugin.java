@@ -6,7 +6,6 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.event.UserDisconnectEvent;
-import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
 import com.github.retrooper.packetevents.netty.channel.ChannelHelper;
 import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
@@ -137,8 +136,6 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                 @Override public void send(Object user, com.github.retrooper.packetevents.wrapper.PacketWrapper<?> packet) {
                     ((User) user).sendPacketSilently(packet);
                 }
-                @Override public void sendRaw(Object user, Object buffer) { ((User) user).sendPacketSilently(buffer); }
-                @Override public void release(Object buffer) { ByteBufHelper.release(buffer); }
                 @Override public void run(Object user, Runnable task) {
                     ChannelHelper.runInEventLoop(((User) user).getChannel(), task);
                 }
@@ -662,16 +659,15 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         PacketType.Play.Client.PLAYER_BLOCK_PLACEMENT, PacketType.Play.Client.PICK_ITEM,
         PacketType.Play.Client.PICK_ITEM_FROM_BLOCK, PacketType.Play.Client.PICK_ITEM_FROM_ENTITY);
 
-    /** HUD packets {@link HudMask} mirrors or hides; chat ones only matter while a menu hides the HUD. */
+    /** HUD packets {@link HudMask} mirrors or hides; system chat only for the action bar it may carry. */
     private static final Set<PacketTypeCommon> HUD_PACKETS = Set.of(PacketType.Play.Server.BOSS_BAR,
         PacketType.Play.Server.DISPLAY_SCOREBOARD, PacketType.Play.Server.SCOREBOARD_OBJECTIVE,
         PacketType.Play.Server.SET_TITLE_TEXT, PacketType.Play.Server.SET_TITLE_SUBTITLE,
         PacketType.Play.Server.SET_TITLE_TIMES, PacketType.Play.Server.CLEAR_TITLES, PacketType.Play.Server.ACTION_BAR,
-        PacketType.Play.Server.SYSTEM_CHAT_MESSAGE, PacketType.Play.Server.CHAT_MESSAGE,
-        PacketType.Play.Server.DISGUISED_CHAT, PacketType.Play.Server.DELETE_CHAT);
+        PacketType.Play.Server.SYSTEM_CHAT_MESSAGE);
 
     private void registerHudGuard() {
-        // Last, so what is mirrored or held is what other plugins finally send.
+        // Last, so what is mirrored or hidden is what other plugins finally send.
         hudGuard = new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
             @Override public void onPacketSend(PacketSendEvent event) {
                 var type = event.getPacketType();
@@ -703,19 +699,11 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                     hudMask.actionBar(user, new WrapperPlayServerActionBar(event).getActionBarText());
                     hide = true;
                 } else {
-                    // Copied before any wrapper reads the event: held chat goes out later exactly as encoded.
-                    Object encoded = event.getFullBufferClone();
-                    if (type == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
-                        var packet = new WrapperPlayServerSystemChatMessage(event);
-                        if (packet.isOverlay()) {
-                            ByteBufHelper.release(encoded);
-                            hudMask.actionBar(user, packet.getMessage());
-                            event.setCancelled(true);
-                            return;
-                        }
-                    }
-                    hide = hudMask.hold(user, encoded);
-                    if (!hide) ByteBufHelper.release(encoded);
+                    // Chat stays visible; only a system message drawn as the action bar is hidden.
+                    var packet = new WrapperPlayServerSystemChatMessage(event);
+                    if (!packet.isOverlay()) return;
+                    hudMask.actionBar(user, packet.getMessage());
+                    hide = true;
                 }
                 if (hide) event.setCancelled(true);
             }
@@ -804,12 +792,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             dialogs.show(player.getUniqueId(), PacketDialogs.menu(body, exit, bodyWidth, close, escape));
         }
         @Override public void hide(Player player) { dialogs.hide(player.getUniqueId()); }
-        /** While a menu hides the HUD, LumaMenu's own messages skip the chat hold. */
-        @Override public void message(Player player, String text) {
-            User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
-            if (user != null && hudMask.hiding(user)) hudMask.say(user, Component.text(text));
-            else player.sendMessage(Component.text(text));
-        }
+        @Override public void message(Player player, String text) { player.sendMessage(Component.text(text)); }
         @Override public void command(Player player, String command) {
             player.performCommand(command.startsWith("/") ? command.substring(1) : command);
         }
