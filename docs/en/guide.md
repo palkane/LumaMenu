@@ -37,6 +37,10 @@ The server cannot read a player's window size, GUI scale or FOV, so players with
 - Under water and in lava the client narrows the view, so menus refuse to open there and close when the player dives in.
 - Players with the optional LumaMenu client mod (Fabric) never calibrate.
 
+## While a menu is open
+
+Boss bars, the sidebar, title and subtitle, and the action bar are hidden from that player and come back when the menu closes (a title for what is left of its time). New chat messages wait and arrive, in order, when the menu closes; LumaMenu's own messages are shown at once. Chat lines already on screen when the menu opens cannot be taken back and fade as usual. With `hide-experience-bar` the experience bar is hidden too.
+
 ## Commands and permissions
 
 | Command | Permission | |
