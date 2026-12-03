@@ -136,7 +136,7 @@ final class RotationHitChecks {
             }
         }
         // No rotation: every precision must preserve the exact original raster and compiled font.
-        var ordinary = Layouts.load(Path.of("src/main/resources/defaults/zh_CN/layouts")).get("coordinates");
+        var ordinary = Layouts.load(Path.of("src/test/resources/fixtures")).get("coordinates");
         var mapping = new Calibration.Mapping(200, 200, 226, 90);
         for (int step : new int[]{1, 2, 4, 8, 16}) {
             var state = MenuCache.compile(Map.of("coordinates", ordinary), List.of(mapping), step);

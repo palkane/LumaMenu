@@ -47,7 +47,7 @@ final class StressChecks {
         layouts = plugin.resolve("layouts");
         Files.createDirectories(layouts);
         if (data == null) {
-            for (String name : List.of("demo", "detail", "coordinates", "transforms", "features", "showcase", "calibration-check"))
+            for (String name : List.of("showcase", "motion", "calibration-check"))
                 try (var in = StressChecks.class.getResourceAsStream("/defaults/zh_CN/layouts/" + name + ".yml")) {
                     if (in != null) Files.copy(in, layouts.resolve(name + ".yml"));
                 }
@@ -239,7 +239,7 @@ final class StressChecks {
     // ---------------------------------------------------------------- simulated server ticks
 
     /** Layout files shipped as engine demos and diagnostics; players reach only the business layouts. */
-    private static final Set<String> DIAGNOSTIC = Set.of("coordinates", "demo", "transforms", "features", "showcase",
+    private static final Set<String> DIAGNOSTIC = Set.of("showcase", "motion", "motion-intro", "calibration-check",
         MenuEngine.CHECK_PAGE);
 
     private static void churn(Fixture f, boolean warmed, boolean business) throws Exception {

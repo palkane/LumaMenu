@@ -1,6 +1,6 @@
 # 布局参考
 
-布局文件是 `plugins/LumaMenu/layouts/<id>.yml`。未知字段会让 reload 报错而不是被忽略；整个 reload 成功之前不会替换任何内容。随包的 `showcase.yml`、`demo.yml`、`features.yml`、`motion.yml` 都是可运行的示例。
+布局文件是 `plugins/LumaMenu/layouts/<id>.yml`。未知字段会让 reload 报错而不是被忽略；整个 reload 成功之前不会替换任何内容。随包的 `showcase.yml`（功能一览）和 `motion.yml`（页面动效与时间线）都是可运行的示例。
 
 ## 文件
 

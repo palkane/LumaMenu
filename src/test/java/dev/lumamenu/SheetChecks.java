@@ -109,6 +109,7 @@ final class SheetChecks {
         var yaml = new YamlConfiguration();
         yaml.loadFromString(PAGE);
         var pages = new LinkedHashMap<>(Layouts.parse("steer", yaml));
+        pages.putAll(Layouts.load(Path.of("src/test/resources/fixtures")));
         pages.putAll(Layouts.load(Path.of("src/main/resources/defaults/zh_CN/layouts")));
         var state = MenuCache.compile(pages, List.of(mapping), 2);
         check(state.prepared(mapping, "steer", RenderMode.COMPATIBLE, true)

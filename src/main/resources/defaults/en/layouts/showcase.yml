@@ -68,7 +68,7 @@ pages:
       do-notice: {button: Notice, look: theme, icon: 'minecraft:oak_sign', icon-size: 12, size: [96, 18], click: 'notice: You clicked Notice', at: [68, 105], hint: 'notice: writes to the title bar'}
       do-sound: {button: Sound, look: theme, icon: 'minecraft:note_block', icon-size: 12, size: [96, 18], click: 'sound: block.note_block.bell-0.8-1.2', at: [168, 105], hint: 'sound: replaces the theme click sound'}
       do-tell: {button: Chat, look: theme, icon: 'minecraft:paper', icon-size: 12, size: [96, 18], click: 'say: &dThis message is only for you', at: [68, 127], hint: 'tell: sends a chat message'}
-      do-open: {button: Open page, look: theme, icon: 'minecraft:compass', icon-size: 12, size: [96, 18], click: 'page: coordinates', at: [168, 127], hint: 'page: changes page, keeps the session'}
+      do-open: {button: Open page, look: theme, icon: 'minecraft:compass', icon-size: 12, size: [96, 18], click: 'page: motion', at: [168, 127], hint: 'page: jumps to the motion demo (same session)'}
 
       input-card: {card: theme, size: [208, 56], at: [334, 112], layer: -0.5}
       input-title: {text: '&lButtons & input', color: '@title', align: left, wrap: 120, lines: 1, at: [296, 91]}
@@ -80,4 +80,4 @@ pages:
       # Bottom
       hint: {text: Hover for details · Esc closes, color: '@muted', align: left, wrap: 260, lines: 1, at: [144, 149]}
       calibrate: {button: Recalibrate, look: theme, size: [64, 16], click: calibrate, at: [334, 149], hint: 'Recalibrate after changing window, FOV or GUI scale'}
-      coordinates: {button: Hit grid, look: theme, size: [64, 16], click: 'page: coordinates', at: [404, 149], hint: The whole click grid}
+      motion: {button: Motion, look: theme, size: [64, 16], click: 'page: motion', at: [404, 149], hint: Page motion, loops and timelines}

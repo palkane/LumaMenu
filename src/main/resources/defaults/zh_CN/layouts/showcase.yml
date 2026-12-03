@@ -68,7 +68,7 @@ pages:
       do-notice: {button: 提示, look: theme, icon: 'minecraft:oak_sign', icon-size: 12, size: [96, 18], click: 'notice: 你点了提示', at: [68, 105], hint: 'notice：写到标题栏'}
       do-sound: {button: 音效, look: theme, icon: 'minecraft:note_block', icon-size: 12, size: [96, 18], click: 'sound: block.note_block.bell-0.8-1.2', at: [168, 105], hint: 'sound：自带音效时不再播放主题点击声'}
       do-tell: {button: 聊天消息, look: theme, icon: 'minecraft:paper', icon-size: 12, size: [96, 18], click: 'say: &d这条消息只发给你', at: [68, 127], hint: 'tell：发送聊天消息'}
-      do-open: {button: 打开页面, look: theme, icon: 'minecraft:compass', icon-size: 12, size: [96, 18], click: 'page: coordinates', at: [168, 127], hint: 'page：换页，会话值保留'}
+      do-open: {button: 打开页面, look: theme, icon: 'minecraft:compass', icon-size: 12, size: [96, 18], click: 'page: motion', at: [168, 127], hint: 'page：跳到动效演示（同一会话）'}
 
       input-card: {card: theme, size: [208, 56], at: [334, 112], layer: -0.5}
       input-title: {text: '&l按钮与输入', color: '@title', align: left, wrap: 120, lines: 1, at: [296, 91]}
@@ -80,4 +80,4 @@ pages:
       # 底部
       hint: {text: 悬停查看说明 · Esc 关闭 · /lumamenu theme 切换主题, color: '@muted', align: left, wrap: 260, lines: 1, at: [144, 149]}
       calibrate: {button: 重新定位, look: theme, size: [64, 16], click: calibrate, at: [334, 149], hint: 更换窗口、FOV 或 GUI 缩放后重新定位}
-      coordinates: {button: 坐标校验, look: theme, size: [64, 16], click: 'page: coordinates', at: [404, 149], hint: 整片点击网格}
+      motion: {button: 动效演示, look: theme, size: [64, 16], click: 'page: motion', at: [404, 149], hint: 页面动效、循环与时间线}

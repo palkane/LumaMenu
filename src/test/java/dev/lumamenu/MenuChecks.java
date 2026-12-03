@@ -162,7 +162,14 @@ public final class MenuChecks {
         disk.close(10);
     }
 
+    /** The bundled example menus, plus the element/gesture fixture pages the engine checks navigate. */
     private static Map<String, Layouts.Page> demo() throws Exception {
+        var pages = new LinkedHashMap<>(bundled());
+        pages.putAll(Layouts.load(Path.of("src/test/resources/fixtures")));
+        return pages;
+    }
+    /** Only the layouts a fresh install gets. */
+    private static Map<String, Layouts.Page> bundled() throws Exception {
         return Layouts.load(Path.of("src/main/resources/defaults/zh_CN/layouts"));
     }
     private static YamlConfiguration yaml(String text) throws Exception {
@@ -181,11 +188,11 @@ public final class MenuChecks {
         return Layouts.parse("test", config);
     }
     private static void compiler() throws Exception {
-        Map<String, Layouts.Page> pages = demo();
+        Map<String, Layouts.Page> pages = bundled();
         check(pages.keySet().stream().filter(id -> !id.contains(Themes.VARIANT)).collect(java.util.stream.Collectors.toSet())
-                .equals(Set.of("showcase", "demo", "detail", "coordinates", "transforms", "features", "features-native", "calibration-check",
-                    "motion", "motion-intro")),
-            "bundled YAML retains normal pages only");
+                .equals(Set.of("showcase", "calibration-check", "motion", "motion-intro")),
+            "a fresh install ships three sample layouts: the feature tour, the motion demo and the calibration check");
+        pages = demo();
         check(pages.get("demo").lookDown() && pages.get("transforms").lookDown()
             && !pages.get("detail").lookDown() && !pages.get("coordinates").lookDown(),
             "pages with items look down by themselves; text and plane pages stay level");
@@ -1097,10 +1104,10 @@ public final class MenuChecks {
         rejects(() -> new MenuCache(legacyFile).read(), "old 205-high cache cannot be used with the new Dialog geometry");
         Path layouts = dir.resolve("layouts");
         Files.createDirectories(layouts);
-        try (var files = Files.list(Path.of("src/main/resources/defaults/zh_CN/layouts"))) {
+        try (var files = Files.list(Path.of("src/test/resources/fixtures"))) {
             // Old cache formats predate templates, forms and page state, so those pages cannot appear in them.
             for (Path file : files.toList())
-                if (!Set.of("showcase.yml", "calibration-check.yml", "motion.yml").contains(file.getFileName().toString()))
+                if (!file.getFileName().toString().equals("showcase.yml"))
                     Files.copy(file, layouts.resolve(file.getFileName()));
         }
         Client client = new Client();
@@ -1193,7 +1200,7 @@ public final class MenuChecks {
             "foreign Dialog replacement destroys entities without clearing replacement Dialog");
         check(closed.size() == 1 && closed.getFirst().reason() == LumaMenuApi.Reason.REPLACED, "close notification once");
         rejects(() -> handle.update(Map.of("status", "late")), "stale Java handle cannot republish");
-        Files.copy(Path.of("src/main/resources/defaults/zh_CN/layouts/demo.yml"), layouts.resolve("demo.yml"), StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(Path.of("src/test/resources/fixtures/demo.yml"), layouts.resolve("demo.yml"), StandardCopyOption.REPLACE_EXISTING);
         var next = engine.open(owner.plugin, client.player, "demo", Map.of(), callbacks::add, closed::add);
         engine.reload(layouts);
         check(!next.active() && engine.activeCount() == 0 && cache.read().pages().keySet().equals(Layouts.load(layouts).keySet()),

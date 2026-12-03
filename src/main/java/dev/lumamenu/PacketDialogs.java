@@ -16,9 +16,12 @@ import com.github.retrooper.packetevents.protocol.dialog.button.ActionButton;
 import com.github.retrooper.packetevents.protocol.dialog.button.CommonButtonData;
 import com.github.retrooper.packetevents.protocol.dialog.input.Input;
 import com.github.retrooper.packetevents.protocol.dialog.input.TextInputControl;
+import com.github.retrooper.packetevents.protocol.mapper.MappedEntityRefSet;
 import com.github.retrooper.packetevents.protocol.mapper.MappedEntitySet;
 import com.github.retrooper.packetevents.protocol.nbt.NBT;
 import com.github.retrooper.packetevents.protocol.nbt.NBTCompound;
+import com.github.retrooper.packetevents.protocol.nbt.NBTList;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.resources.ResourceLocation;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerClearDialog;
@@ -54,10 +57,21 @@ final class PacketDialogs {
         // rows its footer+content height equals the corner list's and the body sits at the same Y. The hidden
         // footer's button is blank and 1 wide: it only carries Esc.
         return switch (close) {
-            case CORNER -> new DialogListDialog(common, MappedEntitySet.createEmpty(), null, 2, 150);
+            case CORNER -> new DialogListDialog(common, noDialogs(), null, 2, 150);
             case NATIVE -> new NoticeDialog(common, button(Component.text(Messages.tr("hit-surface.001")), null, 60, action));
             case HIDDEN -> new NoticeDialog(common, button(Component.empty(), null, 1, action));
         };
+    }
+
+    /**
+     * An empty dialog list for the corner Dialog. {@code MappedEntitySet.createEmpty()} cannot be used: PacketEvents
+     * 2.14.0 encodes that form by calling itself forever ({@code encode}/{@code encodeRefSet}, a StackOverflowError
+     * whenever a corner menu is shown). A name reference set — what a decoded empty string list is — encodes as the
+     * empty list the client expects.
+     */
+    private static MappedEntityRefSet<Dialog> noDialogs() {
+        return MappedEntitySet.decodeRefSet(NBTList.createStringList(),
+            PacketWrapper.createDummyWrapper(ClientVersion.V_1_21_6));
     }
 
     void show(UUID player, Dialog dialog) {

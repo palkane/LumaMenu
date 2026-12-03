@@ -80,8 +80,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             Files.createDirectories(layouts);
             // A bundled layout written now is missing from a saved cache, so that cache is compiled afresh.
             boolean added = false;
-            for (String name : List.of("showcase.yml", "demo.yml", "coordinates.yml", "transforms.yml", "features.yml",
-                    "calibration-check.yml", "motion.yml"))
+            for (String name : List.of("showcase.yml", "motion.yml", "calibration-check.yml"))
                 if (!Files.exists(layouts.resolve(name))) {
                     release("layouts/" + name, Messages.language());
                     added = true;

@@ -1,6 +1,6 @@
 # Layout reference
 
-Layouts are `plugins/LumaMenu/layouts/<id>.yml`. Unknown keys fail the reload instead of being ignored, and nothing is replaced until the whole reload succeeds. The bundled `showcase.yml`, `demo.yml`, `features.yml` and `motion.yml` are working examples.
+Layouts are `plugins/LumaMenu/layouts/<id>.yml`. Unknown keys fail the reload instead of being ignored, and nothing is replaced until the whole reload succeeds. The bundled `showcase.yml` (the feature tour) and `motion.yml` (page motion and a timeline) are working examples.
 
 ## File
 
