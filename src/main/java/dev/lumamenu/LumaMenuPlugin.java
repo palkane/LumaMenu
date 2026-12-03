@@ -791,6 +791,10 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                                    boolean escape) {
             dialogs.show(player.getUniqueId(), PacketDialogs.menu(body, exit, bodyWidth, close, escape));
         }
+        @Override public void show(Player player, Component body, ClickEvent exit, int bodyWidth, MenuEngine.Close close,
+                                   boolean escape, Component title) {
+            dialogs.show(player.getUniqueId(), PacketDialogs.menu(body, exit, bodyWidth, close, escape, title));
+        }
         @Override public void hide(Player player) { dialogs.hide(player.getUniqueId()); }
         @Override public void message(Player player, String text) { player.sendMessage(Component.text(text)); }
         @Override public void command(Player player, String command) {

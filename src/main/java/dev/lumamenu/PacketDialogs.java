@@ -49,9 +49,14 @@ final class PacketDialogs {
 
     /** The menu's Dialog: see {@link MenuEngine.Host#show}. */
     static Dialog menu(Component body, ClickEvent exit, int bodyWidth, MenuEngine.Close close, boolean escape) {
+        return menu(body, exit, bodyWidth, close, escape, Component.text(" "));
+    }
+    /** {@code title}: one line in the fixed 33-high header, so the body sits where it does without it. */
+    static Dialog menu(Component body, ClickEvent exit, int bodyWidth, MenuEngine.Close close, boolean escape,
+                       Component title) {
         var payload = (ClickEvent.Payload.Custom) exit.payload();
         Action action = new StaticAction(new CustomClickEvent(new ResourceLocation(payload.key()), new NBTCompound()));
-        var common = new CommonDialogData(Component.text(" "), null, close.footer() || escape, false, DialogAction.NONE,
+        var common = new CommonDialogData(title, null, close.footer() || escape, false, DialogAction.NONE,
             List.of(new PlainMessageDialogBody(new PlainMessage(body, bodyWidth))), List.of());
         // A notice adds a 33-high footer but drops the list's empty grid and its 10 spacing, so with two fewer body
         // rows its footer+content height equals the corner list's and the body sits at the same Y. The hidden
