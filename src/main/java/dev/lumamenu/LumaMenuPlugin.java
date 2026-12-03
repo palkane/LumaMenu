@@ -11,6 +11,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSe
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerWindowItems;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerClearDialog;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.dialog.Dialog;
@@ -645,6 +646,10 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         }
         @Override public void show(Player player, Component body, ClickEvent exit, int bodyWidth, MenuEngine.Close close,
                                    boolean escape) {
+            show(player, body, exit, bodyWidth, close, escape, Component.text(" "));
+        }
+        @Override public void show(Player player, Component body, ClickEvent exit, int bodyWidth, MenuEngine.Close close,
+                                   boolean escape, Component title) {
             var payload = (ClickEvent.Payload.Custom) exit.payload();
             Dialog dialog = Dialog.create(factory -> {
                 // A notice adds a 33-high footer but drops the list's empty grid and its 10 spacing, so with two fewer
@@ -656,7 +661,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                     case NATIVE -> DialogType.notice(ActionButton.builder(Component.text(Messages.tr("hit-surface.001"))).width(60).action(action).build());
                     case HIDDEN -> DialogType.notice(ActionButton.builder(Component.empty()).width(1).action(action).build());
                 };
-                factory.empty().base(DialogBase.builder(Component.text(" ")).pause(false)
+                factory.empty().base(DialogBase.builder(title).pause(false)
                     .canCloseWithEscape(close.footer() || escape)
                     .afterAction(DialogBase.DialogAfterAction.NONE)
                     .body(List.of(DialogBody.plainMessage(body, bodyWidth))).build())
@@ -666,7 +671,14 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             try { player.showDialog(dialog); }
             catch (RuntimeException error) { ownDialogs.cancel(player.getUniqueId()); throw error; }
         }
-        @Override public void hide(Player player) { player.closeDialog(); }
+        /**
+         * Sent silently: the Dialog monitor only sees other plugins' Dialogs. Its stamp is read when the packet is
+         * flushed, so our own clear before a same-tick replacement (重新定位 on the check page) used to close the new
+         * calibration as REPLACED and leave its Dialog on screen with no live click.
+         */
+        @Override public void hide(Player player) {
+            PacketEvents.getAPI().getPlayerManager().sendPacketSilently(player, new WrapperPlayServerClearDialog());
+        }
         @Override public void message(Player player, String text) { player.sendMessage(Component.text(text)); }
         @Override public void command(Player player, String command) {
             player.performCommand(command.startsWith("/") ? command.substring(1) : command);

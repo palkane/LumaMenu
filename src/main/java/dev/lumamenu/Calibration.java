@@ -115,7 +115,7 @@ final class Calibration {
         boolean level = Math.abs(ty) < .05;
         if (dx <= 0 || (level ? Math.abs(dy - dx / tx * ty) > 3 + .02 * dx
                 : dy * ty <= 0 || Math.abs(dx / tx / (dy / ty) - 1) > .15))
-            throw new IllegalArgumentException(Messages.tr("calibration.003"));
+            throw new Rejected();
         double scale = (dx * tx + dy * ty) / (tx * tx + ty * ty);
         double ox = (first.x + last.x - scale * (targets.getFirst().x + targets.getLast().x)) / 2;
         double oy = (first.y + last.y - scale * (targets.getFirst().y + targets.getLast().y)) / 2;
@@ -128,6 +128,11 @@ final class Calibration {
      * that guess and pinned to the bottom, so where they land gives the exact height. All four X fit one scale (GUI
      * pixels are square), the bottom pair fixes the frame offset directly.
      */
+    /** Clicks that disagree with each other: a slip the player can redo, unlike a screen that cannot be measured. */
+    static final class Rejected extends IllegalArgumentException {
+        Rejected() { super(Messages.tr("calibration.003")); }
+    }
+
     static final class Attempt {
         /** Tall-body rows for a guess g: fits without scrolling and stays bottom-pinned for heights g−8..g+13. */
         static int heightRows(int guess) { return Math.max(PROBE_ROWS, Math.floorDiv(guess - 64, 9)); }
@@ -150,6 +155,9 @@ final class Calibration {
         private Fit candidate;
         private Result settled;
         private boolean complete;
+        /** Every cell chosen so far and where the current corner began, so a click can be taken back by replay. */
+        private final List<Box> chosen = new ArrayList<>();
+        private int cornerStart;
 
         Attempt() { this(DEFAULT_CLICKS); }
         /** {@code clicks} per corner: 2, 3 or 4 (see {@link #STEPS}). */
@@ -173,6 +181,25 @@ final class Calibration {
             range = (range + 1) % RANGES.size();
             targets.set(0, RANGES.get(range));
         }
+        boolean canUndo() { return !complete && !chosen.isEmpty(); }
+        /** The same attempt one click earlier. */
+        Attempt undo() {
+            if (!canUndo()) throw new IllegalStateException(Messages.tr("calibration.005"));
+            return replay(chosen.size() - 1);
+        }
+        /** The same attempt back at the first click of the corner being measured (after a rejected click). */
+        Attempt restartCorner() { return replay(Math.min(cornerStart, chosen.size())); }
+        /** The same attempt from scratch, keeping the chosen range. */
+        Attempt restart() { return replay(0); }
+        /** A fresh attempt fed the first {@code keep} cells again: choosing is deterministic, so it lands where this one was. */
+        private Attempt replay(int keep) {
+            Attempt next = new Attempt(steps.length);
+            for (int i = 0; i < range; i++) next.changeRange();
+            for (Box cell : chosen.subList(0, keep)) next.choose(cell);
+            return next;
+        }
+        /** The corner whose cross is shown is on the left half of the screen. */
+        boolean leftTarget() { return target().x < 0; }
         /** The standard probe mapping from the top two corners. */
         Mapping result() {
             if (!complete) throw new IllegalStateException(Messages.tr("calibration.006"));
@@ -196,6 +223,8 @@ final class Calibration {
         }
         void choose(Box cell) {
             if (complete || !cells().contains(cell)) throw new IllegalStateException(Messages.tr("calibration.005"));
+            if (round == 0) cornerStart = chosen.size();
+            chosen.add(cell);
             if (round < steps.length - 1) {
                 if (round == 0) bounds = area;
                 area = widen(cell, steps[round + 1]);
@@ -208,7 +237,7 @@ final class Calibration {
                 case 1 -> {
                     // The camera axis is within a few units of the body centre 226, so the first X gives the scale.
                     double scale = (WIDTH / 2.0 - samples.getFirst().x) / -targets.getFirst().x;
-                    if (scale <= 0) throw new IllegalArgumentException(Messages.tr("calibration.003"));
+                    if (scale <= 0) throw new Rejected();
                     targets.add(new Point(Math.min(MAX_SIDE, SIDE_ROOM / scale), targets.getFirst().y));
                     area = new Box(0, 0, WIDTH, PROBE_HEIGHT);
                 }
@@ -267,7 +296,7 @@ final class Calibration {
                 den += (targets.get(i).x - mtx) * (targets.get(i).x - mtx);
             }
             double scale = num / den, ox = mx - scale * mtx;
-            if (Math.abs(scale / candidate.scale - 1) > .15) throw new IllegalArgumentException(Messages.tr("calibration.003"));
+            if (Math.abs(scale / candidate.scale - 1) > .15) throw new Rejected();
             double top = 0, low = 0;
             for (int i = 0; i < 2; i++) top += (samples.get(i).y - scale * targets.get(i).y) / 2;
             for (int i = 2; i < 4; i++) low += (samples.get(i).y - scale * targets.get(i).y) / 2;

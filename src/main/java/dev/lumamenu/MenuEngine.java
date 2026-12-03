@@ -48,6 +48,11 @@ final class MenuEngine implements LumaMenuApi {
          * {@code exit} on Esc and take two body rows.
          */
         void show(Player player, Component body, ClickEvent exit, int bodyWidth, Close close, boolean escape);
+        /** The same with a Dialog title (one line in the fixed 33-high header, so the body does not move). */
+        default void show(Player player, Component body, ClickEvent exit, int bodyWidth, Close close, boolean escape,
+                          Component title) {
+            show(player, body, exit, bodyWidth, close, escape);
+        }
         void hide(Player player);
         void message(Player player, String text);
         void command(Player player, String command);
@@ -1177,7 +1182,21 @@ final class MenuEngine implements LumaMenuApi {
         for (Calibration.Box box : session.attempt.cells())
             hits.add(new HitSurface.Hit(box, actions.bind(() -> {
                 session.check();
-                session.attempt.choose(box);
+                Calibration.Attempt before = session.attempt;
+                int corner = before.targetIndex();
+                try { session.attempt.choose(box); }
+                catch (Calibration.Rejected rejected) {
+                    // A click that does not fit the others (usually a slip) only repeats this corner; a second
+                    // rejection in a row starts over, since an earlier corner may be the wrong one.
+                    session.attempt = session.rejected ? before.restart() : before.restartCorner();
+                    session.notice = Messages.tr(session.rejected ? "calibration.restart" : "calibration.retry-corner");
+                    session.rejected = !session.rejected;
+                    host.message(session.player, session.notice);
+                    presentCalibration(session);
+                    return;
+                }
+                if (session.attempt.complete() || session.attempt.targetIndex() != corner) session.rejected = false;
+                session.notice = null;
                 if (session.attempt.complete()) {
                     String name;
                     int slot;
@@ -1212,11 +1231,26 @@ final class MenuEngine implements LumaMenuApi {
             session.attempt.changeRange();
             presentCalibration(session);
         }) : null;
+        ClickEvent undo = session.attempt.canUndo() ? actions.bind(() -> {
+            session.check();
+            session.attempt = session.attempt.undo();
+            session.rejected = false;
+            session.notice = null;
+            presentCalibration(session);
+        }) : null;
         tokens.publish(session.player.getUniqueId(), actions);
         stamps.put(session.player.getUniqueId(), new Stamp(session.id, actions.nonce));
         // Calibration has no Dialog "×" and no Esc: it ends by finishing, or by the usual teleport/damage/quit cleanup.
         host.show(session.player, HitSurface.body(hits, null, debug.contains(session.player.getUniqueId()),
-                session.attempt.rows(), range, session.attempt.rangeLabel()), exit, HitSurface.BODY_WIDTH, Close.CORNER, false);
+                session.attempt.rows(), range, session.attempt.rangeLabel(), undo, !session.attempt.leftTarget()),
+            exit, HitSurface.BODY_WIDTH, Close.CORNER, false, calibrationTitle(session));
+    }
+
+    /** "点准十字正中心 · 左上 1/4 · 第 1/3 次", or what went wrong with the last click in gold. */
+    private Component calibrationTitle(Session session) {
+        Component title = Component.text(Messages.tr("calibration.title", session.attempt.label()));
+        return session.notice == null ? title
+            : Component.text(session.notice + "  ", net.kyori.adventure.text.format.NamedTextColor.GOLD).append(title);
     }
 
     /** {@code play:} and the API: starts a loop of the player's open page; false without a menu or such a loop. */
@@ -1457,6 +1491,9 @@ final class MenuEngine implements LumaMenuApi {
         boolean busy;
         String page;
         Calibration.Attempt attempt;
+        /** Calibration: the last click was rejected (the next rejection starts over) and what to tell about it. */
+        boolean rejected;
+        String notice;
         String afterCalibration;
         RenderMode mode;
         boolean down;
