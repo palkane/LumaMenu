@@ -42,7 +42,8 @@ final class MenuEngine implements LumaMenuApi {
         default void unmask(Player player) {}
         /**
          * Eyes in water or lava: the vanilla client then scales the FOV down (by its "FOV effects" setting), so the
-         * calibrated screen mapping no longer fits.
+         * calibrated screen mapping no longer fits. Checked only when a menu opens: while a menu holds the camera the
+         * client sends no movement, so the server never sees an open menu's viewer sink into water.
          */
         default boolean submerged(Player player) { return false; }
         /** The Dialog body padding of the player's client: 4 from 1.21.11, else 0 ({@link ClientVersions#pad}). */
@@ -1540,10 +1541,6 @@ final class MenuEngine implements LumaMenuApi {
     void tick() {
         for (Session session : List.copyOf(sessions.values())) {
             if (!session.active()) close(session.player, invalidReason(session), true);
-            else if (submerged(session.player)) {
-                close(session.player, Reason.SUBMERGED, true);
-                host.message(session.player, submergedNotice());
-            }
             else if (session.grace > 0) session.grace--;
         }
     }

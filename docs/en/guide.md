@@ -45,7 +45,7 @@ The server cannot read a player's window size, GUI scale or FOV, so players with
 
 - Each player can keep up to 5 presets (`/lumamenu calibrate`) and switch when they change window size, GUI scale or FOV.
 - When the GUI height no longer matches the calibration, the first line of the menu shows `screen-change-notice`. FOV changes cannot be detected.
-- Under water and in lava the client narrows the view, so menus refuse to open there and close when the player dives in.
+- Under water and in lava the client narrows the view, so menus refuse to open there.
 - Players with the optional LumaMenu client mod (Fabric) never calibrate.
 
 ## While a menu is open

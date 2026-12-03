@@ -57,7 +57,6 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
     private Path layouts;
     private ClientInventory inventory;
     private ClientHud hud;
-    private ClientBody body;
     private HudMask hudMask;
     private DisplayRenderer renderer;
     private PacketListenerAbstract clickListener;
@@ -133,8 +132,6 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                 PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet));
             hud = new ClientHud((player, packet) ->
                 PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet));
-            body = new ClientBody((player, packet) ->
-                PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet), ClientBody::serverGravity);
             hudMask = new HudMask(new HudMask.Wire() {
                 @Override public void send(Object user, com.github.retrooper.packetevents.wrapper.PacketWrapper<?> packet) {
                     ((User) user).sendPacketSilently(packet);
@@ -508,7 +505,6 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         engine.forget(event.getPlayer().getUniqueId());
         inventory.forget(event.getPlayer().getUniqueId());
         hud.forget(event.getPlayer().getUniqueId());
-        body.forget(event.getPlayer().getUniqueId());
         dialogs.forget(event.getPlayer().getUniqueId());
         joinPrompted.remove(event.getPlayer().getUniqueId());
         joinPack.remove(event.getPlayer().getUniqueId());
@@ -759,21 +755,15 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         @Override public void begin(Player player) {
             if (engine.modded(player)) return;
             inventory.begin(player);
-            try {
-                hud.begin(player, settings.hideExperienceBar());
-                body.begin(player);
-            } catch (RuntimeException error) {
-                try { hud.end(player); }
-                finally { inventory.end(player); }
+            try { hud.begin(player, settings.hideExperienceBar()); }
+            catch (RuntimeException error) {
+                inventory.end(player);
                 throw error;
             }
         }
         @Override public void end(Player player) {
-            try { body.end(player); }
-            finally {
-                try { hud.end(player); }
-                finally { inventory.end(player); }
-            }
+            try { hud.end(player); }
+            finally { inventory.end(player); }
         }
         @Override public void mask(Player player) {
             User user = PacketEvents.getAPI().getPlayerManager().getUser(player);

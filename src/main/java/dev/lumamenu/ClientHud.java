@@ -15,9 +15,9 @@ import java.util.function.BiConsumer;
 
 /**
  * The experience bar and level, hidden with packets while the camera rig shows a menu: the client draws them only in
- * survival/adventure, so a survival or adventure player's client is told it is in creative ({@link ClientBody} holds
- * the body still meanwhile); the server's game mode is untouched and closing sends the real mode and abilities again.
- * The other HUD pieces are {@link HudMask}'s.
+ * survival/adventure, so a survival or adventure player's client is told it is in creative. Movement stays
+ * client-simulated (falling, water, vehicles); the server's game mode is untouched and closing sends the real mode and
+ * abilities again. The other HUD pieces are {@link HudMask}'s.
  * <p>Crosshair: with {@code replace-crosshair} the pack hides the vanilla sprite and a HUD plugin draws
  * {@link #CROSSHAIR_FONT} in the action bar, which the pack's text shader moves to the screen centre; while a menu is
  * open the whole action bar is hidden and {@link HudMask} gives the crosshair back on closing.
