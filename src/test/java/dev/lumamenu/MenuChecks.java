@@ -74,6 +74,7 @@ public final class MenuChecks {
         clientMods();
         screenNotice();
         calibrationCheck();
+        calibrationUndo();
         templates();
         offsets();
         forms();
@@ -2617,6 +2618,69 @@ public final class MenuChecks {
         check(engine.mode(client.player) == RenderMode.COMPATIBLE, "older clients are drawn compatibly whatever they chose");
         rejects(() -> engine.mode(client.player, RenderMode.ENHANCED), "older clients cannot choose enhanced mode");
     }
+    /** One click on the shadow's cross, mirrored in the engine. */
+    private static void clickCross(MenuEngine engine, Host host, Client client, Calibration.Attempt shadow) {
+        var box = cellAt(shadow, where(shadow, 327, MAPPING));
+        shadow.choose(box);
+        engine.click(client.player, clickAt(host.body(client.id), box.x() + box.width() / 2, box.y() + box.height() / 2));
+    }
+
+    /** "‹ 上一步" takes one click back; a click that disagrees repeats the corner, a second one starts over. */
+    private static void calibrationUndo() throws Exception {
+        Path dir = Files.createTempDirectory(root, "calibration-undo-"), layouts = dir.resolve("layouts");
+        Files.createDirectories(layouts);
+        Files.writeString(layouts.resolve("p.yml"), """
+            format: 4
+            id: p
+            pages:
+              p:
+                elements:
+                  t: {text: p, at: [100, 50]}
+            """);
+        Client client = new Client();
+        Owner owner = new Owner();
+        Host host = new Host();
+        host.clicks = 3;
+        var align = new Calibration.Store(dir.resolve("calibration.properties"));
+        var cache = new MenuCache(dir.resolve("compiled.json.gz"));
+        cache.save(MenuCache.compile(Layouts.load(layouts), align.all(), 2));
+        var engine = new MenuEngine(owner.plugin, host, displays((player, packet) -> serialize(packet)), align, cache,
+            cache.read(), new RenderPreferences(dir.resolve("render-modes.properties")));
+        engine.calibrate(client.player);
+        String body = GsonComponentSerializer.gson().serialize(host.body(client.id));
+        check(host.titles.get(client.id).contains("十字的正中心") && host.titles.get(client.id).contains("左上 · 1/4 · 1/3")
+            && !body.contains("上一步"), "the calibration title says where to click; no undo before the first click");
+        var shadow = new Calibration.Attempt(3);
+        clickCross(engine, host, client, shadow);
+        body = GsonComponentSerializer.gson().serialize(host.body(client.id));
+        check(body.contains("上一步") && host.titles.get(client.id).contains("左上 · 1/4 · 2/3"), "after a click the undo button shows");
+        // The top-left corner is being measured, so undo sits on the right of row 0.
+        engine.click(client.player, clickAt(host.body(client.id), HitSurface.undoX(false) + 30, 4));
+        shadow = shadow.undo();
+        check(engine.busy(client.id) && host.titles.get(client.id).contains("左上 · 1/4 · 1/3"), "undo goes back one click");
+        for (int i = 0; i < 3; i++) clickCross(engine, host, client, shadow);
+        check(host.titles.get(client.id).contains("右上 · 2/4 · 1/3"), "the first corner is done");
+        clickCross(engine, host, client, shadow);
+        engine.click(client.player, clickAt(host.body(client.id), HitSurface.undoX(true) + 30, 4));
+        shadow = shadow.undo();
+        check(host.titles.get(client.id).contains("右上 · 2/4 · 1/3"), "undo on a right corner sits on the left of row 0");
+        // Three clicks at the far left for the top-right corner: the corner fit rejects them.
+        for (int round = 0; round < 2; round++) {
+            for (int i = 0; i < 3; i++) {
+                var cell = shadow.cells().getFirst();
+                engine.click(client.player, clickAt(host.body(client.id), cell.x() + cell.width() / 2, cell.y() + Math.max(cell.height() / 2, 9)));
+                try { shadow.choose(shadow.cells().stream().filter(b -> b.contains(cell.x() + cell.width() / 2, cell.y() + Math.max(cell.height() / 2, 9))).findFirst().orElseThrow()); }
+                catch (Calibration.Rejected rejected) { shadow = round == 0 ? shadow.restartCorner() : shadow.restart(); }
+            }
+            check(engine.busy(client.id) && host.titles.get(client.id).contains(round == 0 ? "重新点这个角" : "从第一个角重新开始")
+                && host.titles.get(client.id).contains(round == 0 ? "右上 · 2/4 · 1/3" : "左上 · 1/4 · 1/3"),
+                (round == 0 ? "a rejected corner is measured again" : "a second rejection starts over") + " title=" + host.titles.get(client.id) + " busy=" + engine.busy(client.id) + " msgs=" + host.messages.subList(Math.max(0, host.messages.size() - 3), host.messages.size()));
+        }
+        for (int i = 0; i < 60 && !shadow.complete(); i++) clickCross(engine, host, client, shadow);
+        check(engine.calibrated(client.player) && !engine.busy(client.id) && host.errors.isEmpty(),
+            "the calibration still completes after undo and rejections");
+    }
+
     private static void calibrationCheck() throws Exception {
         Path dir = Files.createTempDirectory(root, "calibration-check-"), layouts = dir.resolve("layouts");
         Files.createDirectories(layouts);
@@ -2643,7 +2707,7 @@ public final class MenuChecks {
             host.clicks = clicks;
             engine.calibrate(client.player);
             if (!engine.busy(client.id)) host.choose(MenuEngine.PresetAction.ADD, -1);
-            check(engine.busy(client.id) && host.messages.getLast().contains("每个点" + clicks + "次，共" + 4 * clicks + "次"),
+            check(engine.busy(client.id) && host.messages.getLast().contains("每处" + clicks + "次，共" + 4 * clicks + "次"),
                 "the calibration prompt tells the configured click count");
             finishCalibration(engine, host, client);
             check(engine.calibrated(client.player) && MenuEngine.CHECK_PAGE.equals(engine.page(client.player))
@@ -5839,6 +5903,12 @@ public final class MenuChecks {
         final List<Runnable> scheduled = new ArrayList<>();
         final List<Boolean> escapes = new ArrayList<>();
         final List<MenuEngine.Close> closes = new ArrayList<>();
+        final Map<UUID, String> titles = new HashMap<>();
+        @Override public void show(Player player, Component body, ClickEvent exit, int bodyWidth, MenuEngine.Close close,
+                                   boolean escape, Component title) {
+            show(player, body, exit, bodyWidth, close, escape);
+            titles.put(player.getUniqueId(), net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(title));
+        }
         public void show(Player player, Component body, ClickEvent exit, int bodyWidth, MenuEngine.Close close, boolean escape) {
             if (failShow) throw new IllegalStateException("presentation failed");
             escapes.add(escape);

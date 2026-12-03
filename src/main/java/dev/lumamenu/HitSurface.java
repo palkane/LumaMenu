@@ -275,6 +275,20 @@ final class HitSurface {
     static String changeRange() { return Messages.tr("calibration.change-range"); }
     private static final int RANGE_X = 322;
     static Component body(List<Hit> hits, ClickEvent exit, boolean debug, int rows, ClickEvent range, String rangeLabel) {
+        return body(hits, exit, debug, rows, range, rangeLabel, null, false);
+    }
+    static String undo() { return Messages.tr("calibration.undo"); }
+    /** Row-0 span of "‹ 上一步": on the side away from the corner being measured. */
+    static final int UNDO_WIDTH = 120;
+    static int undoX(boolean left) { return left ? 0 : RANGE_X; }
+    /**
+     * {@code undo} adds "‹ 上一步" to row 0, on the left when {@code undoLeft}; cells under it give way like they do
+     * for the range button (the cross is on the other half of the screen).
+     */
+    static Component body(List<Hit> hits, ClickEvent exit, boolean debug, int rows, ClickEvent range, String rangeLabel,
+                          ClickEvent undo, boolean undoLeft) {
+        if (undo != null && range != null && !undoLeft) throw new IllegalArgumentException("undo overlaps the range button");
+        int undoFrom = undo == null ? -1 : undoX(undoLeft), undoTo = undoFrom + UNDO_WIDTH;
         var body = Component.text();
         for (int row = 0; row < rows; row++) {
             int y = row * 9;
@@ -283,16 +297,26 @@ final class HitSurface {
                 var box = hit.box;
                 int top = Math.max(y, box.y()), bottom = Math.min(y + 9, box.y() + box.height());
                 if (bottom <= top) continue;
-                int limit = row == 0 && range != null ? RANGE_X : row == 0 && exit != null ? 442 : Calibration.WIDTH;
-                int width = Math.min(box.width(), limit - box.x());
+                int limit = row == 0 && (range != null || undoFrom == RANGE_X) ? RANGE_X
+                    : row == 0 && exit != null ? 442 : Calibration.WIDTH;
+                int from = box.x();
+                if (row == 0 && undoFrom == 0) from = Math.max(from, undoTo);
+                int width = Math.min(box.x() + box.width(), limit) - from;
                 if (width <= 0) continue;
                 Component area = Component.text(Character.toString(glyph(top - y, bottom - top)).repeat(width))
                     .font(FONT).clickEvent(hit.click);
                 if (hit.tooltip != null && !hit.tooltip.isEmpty())
                     area = area.hoverEvent(HoverEvent.showText(TextLayout.tooltip(hit.tooltip)));
-                body.append(space(box.x()));
+                body.append(space(from));
                 if (debug) body.append(overlay(top - y, bottom - top, width, index));
-                body.append(area).append(space(-box.x() - width));
+                body.append(area).append(space(-from - width));
+            }
+            if (row == 0 && undo != null) {
+                int label = Math.round(TextLayout.measure(undo()));
+                body.append(space(undoFrom + 4)).append(Component.text(undo())).append(space(-undoFrom - 4 - label));
+                body.append(space(undoFrom)).append(Component.text(Character.toString(glyph(0, 9)).repeat(UNDO_WIDTH))
+                    .font(FONT).clickEvent(undo).hoverEvent(HoverEvent.showText(Component.text(Messages.tr("calibration.undo-hint")))));
+                body.append(space(-undoFrom - UNDO_WIDTH));
             }
             if (row == 0 && range != null) {
                 int width = 442 - RANGE_X;
