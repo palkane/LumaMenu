@@ -3256,7 +3256,7 @@ public final class MenuChecks {
             entries:
               a: {label: 甲, model: 'minecraft:diamond', click: 'notice: 余额 {bal}'}
               b: {label: 乙, image: 'minecraft:item/apple', hint: [乙一, 乙二]}
-              c: {label: 丙}
+              c: {label: '丙{bal}'}
             pages:
               main:
                 grids:
@@ -3334,8 +3334,8 @@ public final class MenuChecks {
         List<String> callbacks = new ArrayList<>();
         var handle = engine.open(owner.plugin, client.player, "main", Map.of(), a -> callbacks.add(a.value()), c -> {});
         check(host.calls.equals(List.of("testLoad[]")) && shown.apply("+ 添加"), "opening calls the load function; slots start empty");
-        check(shown.apply("lumamenu:image/vanilla/item/apple") && shown.apply("乙") && shown.apply("丙"),
-            "fixed item grids show image icons and plain labels at once");
+        check(shown.apply("lumamenu:image/vanilla/item/apple") && shown.apply("乙") && shown.apply("丙99") && !shown.apply("{bal}"),
+            "fixed item grids show image icons and plain labels at once; variables in entry labels expand");
         check(engine.imageModels(ImageCatalog.scan(dir.resolve("images"))).contains("lumamenu:image/vanilla/item/apple"),
             "vanilla images used only by grid entries are exported to the pack");
         click.accept(126, 90);

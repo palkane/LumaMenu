@@ -27,10 +27,13 @@ final class MenuVariables implements UnaryOperator<String> {
     }
 
     /**
-     * {@code base}: built-ins and API values; {@code state}: this page family's session state; {@code trusted}: state
-     * keys an operator typed, which (with {@code type: state} variables reading them) skip the placeholder escape.
+     * {@code base}: built-ins and API values; {@code templates}: base keys whose value the layout wrote (grid entry
+     * labels and hints), expanded once more after the page's variables so a label such as {@code {bt-label}} shows
+     * that variable; {@code state}: this page family's session state; {@code trusted}: state keys an operator typed,
+     * which (with {@code type: state} variables reading them) skip the placeholder escape.
      */
-    static MenuVariables evaluate(Layouts.Page page, Map<String, String> base, Map<String, String> external,
+    static MenuVariables evaluate(Layouts.Page page, Map<String, String> base, Set<String> templates,
+                                  Map<String, String> external,
                                   Map<String, String> state, Set<String> trusted, Sources sources) {
         Map<String, String> values = new LinkedHashMap<>(base);
         values.putAll(state);
@@ -58,6 +61,8 @@ final class MenuVariables implements UnaryOperator<String> {
             if (variable.maxLength() > 0) value = shortNumber(value, variable.maxLength());
             values.put(name, value);
         });
+        for (String name : templates)
+            if (!state.containsKey(name)) values.put(name, self.replace(values.get(name), false));
         return self;
     }
 

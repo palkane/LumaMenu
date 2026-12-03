@@ -1082,8 +1082,12 @@ final class MenuEngine implements LumaMenuApi {
         return index < items.size() ? items.get(index) : "";
     }
 
-    /** {@code grid:<id>:<slot>:*} values for every grid on the page; labels may still hold other variables. */
-    private static void gridValues(Session session, Layouts.Page page, Map<String, String> values) {
+    /**
+     * {@code grid:<id>:<slot>:*} values for every grid on the page. Labels and hints the layout wrote (entries, empty
+     * and unknown labels) are also listed in {@code templates}: they may hold the page's variables. A slot's own ID
+     * shown as its label is data and is not listed.
+     */
+    private static void gridValues(Session session, Layouts.Page page, Map<String, String> values, Set<String> templates) {
         for (Layouts.Grid grid : page.grids())
             for (int i = 0; i < grid.slots(); i++) {
                 String id = slot(session, grid, i);
@@ -1108,6 +1112,10 @@ final class MenuEngine implements LumaMenuApi {
                 values.put(Layouts.Grid.key(grid.id(), i, "plain"), Boolean.toString(!icon));
                 values.put(Layouts.Grid.key(grid.id(), i, "filled"), Boolean.toString(!id.isEmpty()));
                 values.put(Layouts.Grid.key(grid.id(), i, "vacant"), Boolean.toString(id.isEmpty()));
+                if (entry != null || id.isEmpty() || !grid.unknownLabel().isEmpty()) {
+                    templates.add(Layouts.Grid.key(grid.id(), i, "label"));
+                    templates.add(Layouts.Grid.key(grid.id(), i, "hint"));
+                }
             }
     }
 
@@ -1574,15 +1582,16 @@ final class MenuEngine implements LumaMenuApi {
         MenuVariables variables() {
             Layouts.Page current = compiled.pages().get(page);
             Map<String, String> base = new LinkedHashMap<>();
-            // Grid values first, so variables inside entry labels still expand after them.
-            gridValues(this, current, base);
+            Set<String> templates = new HashSet<>();
+            gridValues(this, current, base, templates);
             base.put("player", player.getName());
             base.put("uuid", player.getUniqueId().toString());
             base.put("server", host.server());
             base.put("page", page == null ? "" : page);
             base.put("theme", themes.effective(themeChoices.get(player.getUniqueId())));
             base.putAll(values);
-            return MenuVariables.evaluate(current, base, values, state(), trusted(), new MenuVariables.Sources() {
+            templates.removeAll(values.keySet());
+            return MenuVariables.evaluate(current, base, templates, values, state(), trusted(), new MenuVariables.Sources() {
                 public String placeholders(String text) { return host.placeholders(player, text); }
                 public Object skript(String name) { return host.skript(name); }
             });
