@@ -105,6 +105,14 @@ public final class NativeHitChecks {
     private static Font font(List<FontWidths.Run> defaultWidths, boolean visible) {
         return new Font(new Font.Provider() {
             public GlyphSource glyphs(FontDescription description) {
+                if (description instanceof FontDescription.AtlasSprite) return new GlyphSource() {
+                    // An atlas sprite object as 26.3 PlainTextRenderable lays it out: 8x8 from the pen, its top a pixel
+                    // above the line, advancing 8; its pixels come from the atlas, which offline layout does not need.
+                    public BakedGlyph getGlyph(int code) {
+                        return new BakedSheetGlyph(GlyphInfo.simple(8), null, null, 0, 1, 0, 1, 0, 8, -1, 7);
+                    }
+                    public BakedGlyph getRandomGlyph(RandomSource random, int code) { return getGlyph(code); }
+                };
                 String id = ((FontDescription.Resource) description).id().toString();
                 return new GlyphSource() {
                     public BakedGlyph getGlyph(int code) {

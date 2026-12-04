@@ -44,11 +44,15 @@ final class CraftEngineItems {
     private final Path resources;
     /** CE item ID to its client item model. */
     private final Map<String, String> models = new HashMap<>();
+    /** CE item ID to its expanded definition (templates applied). */
+    private final Map<String, Map<?, ?>> sections = new TreeMap<>();
     /** Client item model to the flat picture. */
     private final Map<String, Sprite> sprites = new HashMap<>();
     private final Map<String, Optional<JsonObject>> modelFiles = new HashMap<>();
     private final Map<String, Optional<Sprite>> textures = new HashMap<>();
     private final Map<String, Object> templates = new HashMap<>();
+    private final Map<String, Object> blockSections = new TreeMap<>();
+    Collection<Object> blockSections() { return blockSections.values(); }
     private int flat, skipped;
 
     private CraftEngineItems(Path resources) { this.resources = resources; }
@@ -62,6 +66,8 @@ final class CraftEngineItems {
     /** The client item model of CE item {@code id}; null when CE has no such item. */
     String model(String id) { return models.get(id); }
     boolean has(String id) { return models.containsKey(id); }
+    /** Every CE item whose templates expanded, by ID: its definition. */
+    Map<String, Map<?, ?>> sections() { return Collections.unmodifiableMap(sections); }
     /** The flat picture of client item model {@code model} (or of the CE item with that ID); null when it has none. */
     Sprite sprite(String model) {
         Sprite sprite = sprites.get(model);
@@ -100,10 +106,15 @@ final class CraftEngineItems {
                 for (var entry : entries.entrySet()) {
                     String id = String.valueOf(entry.getKey());
                     if (base.equals("items") && entry.getValue() instanceof Map<?, ?>) items.putIfAbsent(id, entry.getValue());
+                    else if (base.equals("blocks")) blockSections.putIfAbsent(id, entry.getValue());
                     else if (base.equals("templates")) templates.putIfAbsent(id, entry.getValue());
                 }
             }
         }
+        blockSections.replaceAll((id, value) -> {
+            try { return expand(value, builtIns(id), 0); }
+            catch (IllegalStateException unresolved) { return value; }
+        });
         for (var entry : items.entrySet()) {
             String id = entry.getKey();
             Object expanded;
@@ -116,6 +127,7 @@ final class CraftEngineItems {
                 namespace(id));
             models.put(id, model);
             if (!resolved) continue;
+            sections.put(id, item);
             Sprite sprite;
             try { sprite = flat(item.get("model")); }
             catch (RuntimeException odd) { sprite = null; }

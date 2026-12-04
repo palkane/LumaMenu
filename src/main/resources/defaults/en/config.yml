@@ -82,6 +82,18 @@ replace-crosshair: false
 # bench-exclude: [machines]. Run /lumamenu reload after changing it.
 bench-exclude: []
 
+# Build an icon of every item (vanilla, and CraftEngine blocks) from the faces of its model, for GUI text: other
+# plugins put it in item lore, chat or Dialog text with LumaMenuApi#itemIcon. The faces show the textures players have
+# and a core shader puts them together, so nothing is baked into images. Menus use the same faces: an unturned item or
+# block element is drawn as one text display per face, lit like the inventory and untouched by world light or shader
+# packs (see item in the layout docs). The face table is built from the client jar and the CraftEngine packs, saved
+# under cache/block-icons, and built again only for items whose models or textures changed. Run /lumamenu reload
+# after changing it; off, menus show item displays.
+block-icons: true
+# Client jar the vanilla models and textures are read from. Empty: the jar of the server's version is downloaded from
+# Mojang once (checked against its SHA-1) and kept in cache/block-icons.
+block-icons-client-jar: ""
+
 # Namespace of the exported resource pack: lumamenu (default, resources are lumamenu:<path>) or minecraft (resources
 # are minecraft:lumamenu/<path>, so merging adds no namespace). Font and other IDs change with it, e.g. the crosshair
 # font becomes minecraft:lumamenu/crosshair. Restart the server and rebuild the merged pack after changing it.

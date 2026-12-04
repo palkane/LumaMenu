@@ -41,6 +41,17 @@ public interface LumaMenuApi {
     /** Ends the player's running timeline early; false when none is playing. */
     boolean stopTimeline(Player player);
     /**
+     * The icon of {@code item} (a vanilla block item like {@code minecraft:stone}, a CraftEngine item ID or a client item
+     * model) as GUI text built from the faces of its model with the textures players have: {@code size} pixels square,
+     * its top {@code y} pixels below a sprite glyph's top, advancing {@code size + 2}. It shows only where GUI text is
+     * drawn (item lore, chat, Dialog text), not in text displays. Null when that item has no icon (not a block, or the
+     * icons are not built yet).
+     */
+    default net.kyori.adventure.text.Component itemIcon(String item, int size, int y) {
+        BlockIcons.Icon icon = BlockIcons.icon(item);
+        return icon == null ? null : icon.component(size, y);
+    }
+    /**
      * Sends the cinematic stand-in's equipment again, firing {@link LumaMenuStandInEvent}; false when the player's
      * stand-in is not shown (no cinematic page, or the camera is still flying).
      */

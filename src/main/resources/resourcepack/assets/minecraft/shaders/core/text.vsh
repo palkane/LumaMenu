@@ -9,6 +9,9 @@
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:projection.glsl>
 #include <lumamenu:menu.glsl>
+#ifdef IS_GUI
+#include <lumamenu:item_faces.glsl>
+#endif
 
 layout(location = 0) in vec3 Position;
 layout(location = 1) in vec4 Color;
@@ -27,6 +30,37 @@ layout(location = 2) out vec4 vertexColor;
 layout(location = 3) out vec2 texCoord0;
 
 #ifdef IS_GUI
+uniform sampler2D Sampler0;
+// LumaMenu item icons (BlockIcons): each face is an atlas sprite moved (face % 2048 + 33)*2000 pixels left by spaces. Its glyph
+// in colour #BEEF02 is hidden; its shadow, whose colour is the payload (010 marker, size - 1: 10 bits, y + 1024: 11
+// bits, 8 page bits), is moved onto the face: corner k goes to the slot position of record row k (times size), its texture
+// coordinate is offset by that row's texture pixels, and it takes the record's colour (row 4).
+const uvec3 LUMA_FACE_HIDDEN = uvec3(190u, 239u, 2u);
+#if LUMA_FACES > 0
+uvec3 luma_rgb(ivec2 p) { return uvec3(round(texelFetch(Sampler0, p, 0).rgb * 255.0)); }
+bool luma_header(ivec2 p, ivec2 dims, out ivec2 origin) {
+    uvec3 mark = luma_rgb(p);
+    origin = p - ivec2(mark.gb);
+    if (mark.r != 218u || any(greaterThan(mark.gb, uvec2(127u))) || any(lessThan(origin, ivec2(0))) ||
+            any(greaterThanEqual(origin + ivec2(128, 0), dims))) return false;
+    return luma_rgb(origin + ivec2(128, 0)) == uvec3(56u, 187u, 103u);
+}
+bool luma_origin(out ivec2 origin) {
+    ivec2 dims = textureSize(Sampler0, 0);
+    if (any(lessThan(dims, ivec2(128)))) return false;
+    if (luma_header(ivec2(127), dims, origin)) return true;
+    for (int y = 127; y < dims.y; y += 128) for (int x = 127; x < dims.x; x += 128)
+        if (luma_header(ivec2(x, y), dims, origin)) return true;
+    return false;
+}
+float luma_scalar(ivec2 origin, int i) {
+    uvec3 v = luma_rgb(origin + ivec2(i % 512, 128 + i / 512));
+    return uintBitsToFloat((v.r << 24u) | (v.g << 16u) | (v.b << 8u));
+}
+vec4 luma_row(ivec2 origin, int i) {
+    return vec4(luma_scalar(origin, i), luma_scalar(origin, i+1), luma_scalar(origin, i+2), luma_scalar(origin, i+3));
+}
+#endif
 // LumaMenu crosshair: GUI text in colour #FC04F8 (its shadow is #3F013E) is a 15x15 glyph that a HUD plugin sends in
 // the action bar. It is drawn where the vanilla crosshair sprite would be: ((guiWidth - 15) / 2, (guiHeight - 15) / 2).
 const ivec3 LUMA_CROSSHAIR = ivec3(252, 4, 248);
@@ -58,6 +92,30 @@ void main() {
     texCoord0 = UV0;
 
 #ifdef IS_GUI
+    mat4 guiProjection = ProjMat * ModelViewMat;
+    #if LUMA_FACES > 0
+    int localFace = int(floor((-guiProjection[3].x / guiProjection[0].x - Position.x) / 2000.0 + 0.5)) - 33;
+    if (localFace >= 0 && localFace < 2048) {
+        uvec4 bytes = uvec4(round(Color * 255.0));
+        uint payload = (bytes.a << 24u) | (bytes.r << 16u) | (bytes.g << 8u) | bytes.b;
+        if (bytes.rgb == LUMA_FACE_HIDDEN) vertexColor.a = 0.0;
+        else if ((payload >> 29u) == 2u) {
+            int face = int(payload & 255u) * 2048 + localFace;
+            ivec2 dataOrigin;
+            if (face >= LUMA_FACES || !luma_origin(dataOrigin)) { vertexColor.a = 0.0; return; }
+            int corner = gl_VertexIndex % 4;
+            float size = float(((payload >> 19u) & 1023u) + 1u);
+            float y = float(int((payload >> 8u) & 2047u) - 1024);
+            vec4 row = luma_row(dataOrigin, face * 20 + corner * 4);
+            // The shadow sits one pixel right and down of the glyph; the sprite glyph is 8 pixels square.
+            vec2 origin = vec2(Position.x + float((localFace + 33) * 2000), Position.y) - LUMA_CORNERS[corner] * 8.0 - vec2(1.0);
+            gl_Position = guiProjection * vec4(origin + row.xy * size + vec2(0.0, y), Position.z, 1.0);
+            texCoord0 = UV0 + row.zw / vec2(textureSize(Sampler0, 0));
+            vertexColor = luma_row(dataOrigin, face * 20 + 16);
+        }
+        return;
+    }
+    #endif
     ivec3 rgb = ivec3(round(Color.rgb * 255.0));
     if (rgb == LUMA_CROSSHAIR_SHADOW) vertexColor.a = 0.0;
     if (rgb == LUMA_CROSSHAIR) {

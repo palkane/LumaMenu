@@ -73,7 +73,11 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
 
     record Settings(boolean cornerClose, boolean hideWarning, int rotationHitStep, boolean calibrateOnJoin,
                     boolean closeWithEscape, boolean hideExperienceBar, boolean replaceCrosshair, int calibrationClicks,
-                    boolean escapeFooter, boolean hideFocusOutline, Set<String> benchExclude, String screenNotice) {}
+                    boolean escapeFooter, boolean hideFocusOutline, Set<String> benchExclude, String screenNotice,
+                    boolean blockIcons, String blockIconsClientJar) {}
+    private BlockIcons blockIcons;
+    /** Vanilla block items of this server, read once at enable. */
+    private List<String> vanillaItems = List.of();
 
     @Override public void onEnable() {
         try {
@@ -87,6 +91,18 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             Messages.use(getConfig().getString("language", firstLanguage()), data);
             ResourceNamespace.configure(getConfig().getString("resource-namespace", ResourceNamespace.OWN));
             settings = readSettings(getConfig());
+            blockIcons = new BlockIcons(data, Bukkit.getMinecraftVersion(), getLogger()::info);
+            vanillaItems = vanillaItems();
+            ItemFaces.glint = shining()::contains;
+            // Saved icons are used when nothing they come from changed; otherwise they are built after enable.
+            boolean drawIcons = false;
+            if (settings.blockIcons()) {
+                try {
+                    BlockIcons.State icons = blockIcons.cached(clientJar(settings), vanillaItems);
+                    if (icons != null) BlockIcons.use(icons);
+                    else drawIcons = true;
+                } catch (Exception error) { getLogger().log(Level.WARNING, Messages.tr("block-icons.006", error), error); }
+            }
             layouts = data.resolve("layouts");
             Files.createDirectories(layouts);
             // A bundled layout written now is missing from a saved cache, so that cache is compiled afresh.
@@ -169,6 +185,10 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             bench.register();
             Bukkit.getScheduler().runTaskTimer(this, engine::tick, 1, 1);
             Bukkit.getOnlinePlayers().forEach(engine::warm);
+            if (drawIcons) Bukkit.getScheduler().runTask(this, () -> reload(null).whenComplete((done, error) -> {
+                if (error != null) getLogger().log(Level.WARNING, Messages.tr("block-icons.006", error), error);
+                else getLogger().info(Messages.tr("block-icons.007"));
+            }));
             getLogger().info("LumaMenu ready; " + Bukkit.getName() + " " + Bukkit.getMinecraftVersion() + " (protocol "
                 + serverProtocol + "), clients " + ClientVersions.OLDEST + "-" + ClientVersions.NEWEST + ". Merge pack: " + pack);
         } catch (Exception error) {
@@ -227,6 +247,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             Pack pack = null;
             Throwable failure = null;
             try {
+                if (file == null) refreshIcons(next);
                 prepared = file == null ? engine.prepare(layouts, step) : engine.prepareFile(layouts, file, current, step);
                 pack = buildPack(next, prepared.state().pages().values());
             } catch (Throwable error) { failure = error; }
@@ -280,8 +301,50 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         }
     }
 
-    /** What the saved compiled pages depend on besides the layout files: message language and LumaMenu version. */
-    private String cacheStamp() { return Messages.language() + "\n" + getPluginMeta().getVersion(); }
+    /**
+     * What the saved compiled pages depend on besides the layout files: message language, LumaMenu version and the item
+     * icons (unturned blocks compile to their faces).
+     */
+    private String cacheStamp() {
+        return Messages.language() + "\n" + getPluginMeta().getVersion() + "\n" + BlockIcons.current().hash();
+    }
+
+    /** Item icons for a full reload, off the server thread: the saved ones, or built anew when their inputs changed. */
+    private void refreshIcons(Settings with) {
+        if (!with.blockIcons()) { BlockIcons.use(null); return; }
+        try {
+            Path jar = clientJar(with);
+            BlockIcons.State icons = blockIcons.cached(jar, vanillaItems);
+            BlockIcons.use(icons != null ? icons : blockIcons.generate(jar, vanillaItems));
+        } catch (Exception error) { getLogger().log(Level.WARNING, Messages.tr("block-icons.006", error), error); }
+    }
+    /** The configured client jar ({@code block-icons-client-jar}), or null to download it. */
+    private Path clientJar(Settings with) {
+        if (with.blockIconsClientJar().isBlank()) return null;
+        Path jar = Path.of(with.blockIconsClientJar());
+        return jar.isAbsolute() ? jar : getDataFolder().toPath().resolve(jar);
+    }
+    /** Every vanilla item, as {@code minecraft:<id>}. */
+    @SuppressWarnings("deprecation")
+    private static List<String> vanillaItems() {
+        List<String> keys = new ArrayList<>();
+        for (org.bukkit.Material material : org.bukkit.Material.values())
+            if (!material.isLegacy() && material.isItem() && !material.isAir()) keys.add(material.getKey().toString());
+        return keys;
+    }
+    /** Vanilla items whose plain stack has an enchantment glint, as {@code minecraft:<id>}. */
+    @SuppressWarnings({"deprecation", "UnstableApiUsage"})
+    private static Set<String> shining() {
+        Set<String> keys = new HashSet<>();
+        for (org.bukkit.Material material : org.bukkit.Material.values())
+            if (!material.isLegacy() && material.isItem() && !material.isAir()) {
+                var type = material.asItemType();
+                if (type != null && type.hasDefaultData(io.papermc.paper.datacomponent.DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE)
+                        && Boolean.TRUE.equals(type.getDefaultData(io.papermc.paper.datacomponent.DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE)))
+                    keys.add(material.getKey().toString());
+            }
+        return keys;
+    }
     private String cachedStamp() {
         try { return Files.readString(getDataFolder().toPath().resolve("cache/stamp")).strip(); }
         catch (java.io.IOException missing) { return null; }
@@ -897,14 +960,15 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
 
     static Settings readSettings(org.bukkit.configuration.ConfigurationSection config) {
         for (String key : List.of("corner-close", "hide-warning", "calibrate-on-join", "close-with-escape",
-                "hide-experience-bar", "replace-crosshair", "escape-footer", "hide-focus-outline"))
+                "hide-experience-bar", "replace-crosshair", "escape-footer", "hide-focus-outline", "block-icons"))
             if (config.contains(key) && !config.isBoolean(key))
                 throw new IllegalArgumentException(Messages.tr("layouts.001", key));
         return new Settings(config.getBoolean("corner-close", true), config.getBoolean("hide-warning", true),
             HitGeometry.step(config.get("rotation-hit-step")), config.getBoolean("calibrate-on-join", true),
             config.getBoolean("close-with-escape", true), config.getBoolean("hide-experience-bar", true),
             config.getBoolean("replace-crosshair", false), clicks(config), config.getBoolean("escape-footer", true),
-            config.getBoolean("hide-focus-outline", true), benchExclude(config), screenNotice(config));
+            config.getBoolean("hide-focus-outline", true), benchExclude(config), screenNotice(config),
+            config.getBoolean("block-icons", true), config.getString("block-icons-client-jar", ""));
     }
     static String screenNotice() { return Messages.tr("notice.screen-change"); }
     /** Plain one-line text: its color carries the calibrated height, so color codes cannot apply. */

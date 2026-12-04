@@ -43,6 +43,301 @@ public final class MenuChecks {
     private static Path root;
     private static final Calibration.Mapping MAPPING = new Calibration.Mapping(200, 200, 226, 90);
 
+    /** Item icons in text: the face glyph run, its payload, numbering kept across rebuilds and the shader table. */
+    private static void itemIcons() throws Exception {
+        BlockIcons.Icon icon = new BlockIcons.Icon(List.of(new BlockIcons.Part("minecraft:blocks", "minecraft:block/stone", 0),
+            new BlockIcons.Part("minecraft:chests", "minecraft:entity/chest/normal", 4062)));
+        JsonObject json = JsonParser.parseString(GsonComponentSerializer.gson().serialize(icon.component(16, -3))).getAsJsonObject();
+        JsonArray extra = json.getAsJsonArray("extra");
+        check(extra.size() == 7, "item icon: three components per face and a closing space");
+        Path pack = root.resolve("item-icons");
+        BlockIcons.write(pack, new BlockIcons.State(Map.of(), List.of(new double[20]), Set.of("minecraft:entity/bed/red"), "", BlockIcons.geometry(List.of(new double[20]))));
+        JsonObject advances = JsonParser.parseString(Files.readString(pack.resolve("assets/lumamenu/font/item_faces.json")))
+            .getAsJsonObject().getAsJsonArray("providers").get(0).getAsJsonObject().getAsJsonObject("advances");
+        int pen = 0;
+        int[] faces = {0, 4062};
+        for (int part = 0; part < 2; part++) {
+            JsonObject move = extra.get(part * 3).getAsJsonObject(), sprite = extra.get(part * 3 + 1).getAsJsonObject(),
+                back = extra.get(part * 3 + 2).getAsJsonObject();
+            check(move.get("font").getAsString().equals(BlockIcons.FONT.asString()), "item icon: spaces in the icon font");
+            int start = pen;
+            for (int cp : move.get("text").getAsString().codePoints().toArray()) pen += advances.get(Character.toString(cp)).getAsInt();
+            check(start - pen == (faces[part] % BlockIcons.PAGE + 33) * 2000, "item icon: face " + faces[part] + " moved (face + 33)*2000 left");
+            check(sprite.has("sprite") && sprite.get("color").getAsString().equalsIgnoreCase(BlockIcons.HIDDEN),
+                "item icon: hidden object sprite");
+            check(part == 0 ? !sprite.has("atlas") || sprite.get("atlas").getAsString().equals("minecraft:blocks")
+                : sprite.get("atlas").getAsString().equals("minecraft:chests"), "item icon: sprite keeps its atlas");
+            int payload = sprite.get("shadow_color").getAsInt();
+            check(payload >>> 29 == 2 && (payload & 255) == faces[part] / BlockIcons.PAGE && (payload >> 19 & 1023) == 15 && (payload >> 8 & 2047) == 1024 - 3,
+                "item icon: payload carries marker, size and y");
+            pen += 8;
+            for (int cp : back.get("text").getAsString().codePoints().toArray()) pen += advances.get(Character.toString(cp)).getAsInt();
+            check(pen == 0, "item icon: face " + faces[part] + " leaves the pen where it started");
+        }
+        for (int cp : extra.get(6).getAsJsonObject().get("text").getAsString().codePoints().toArray())
+            pen += advances.get(Character.toString(cp)).getAsInt();
+        check(pen == 18, "item icon: advances size + 2");
+        check(BlockIcons.shift(8000, false).codePoints().count() > 0 && (8000 + 33) * 2000 < 1 << 24,
+            "item icon: the largest face number stays exact in floats");
+        try { icon.component(0, 0); check(false, "item icon: size 0 rejected"); }
+        catch (IllegalArgumentException expected) { checks++; }
+        check(Files.readString(pack.resolve("assets/lumamenu/shaders/include/item_faces.glsl")).startsWith("#define LUMA_FACES 1\n"),
+            "item icon: face table written");
+        check(Files.readString(pack.resolve("assets/minecraft/atlases/map_decorations.json")).contains("minecraft:entity/bed/red"),
+            "item icon: textures outside every atlas added to the blocks atlas");
+        double[] a = record(1), b = record(2), c = record(3), d = record(4);
+        List<double[]> table = BlockIcons.allocate(List.of(a, b, c), Set.of(boxed(a), boxed(c), boxed(d)));
+        check(table.size() == 3 && table.get(0) == a && Arrays.equals(table.get(1), d) && table.get(2) == c,
+            "item icon: kept faces keep their number, new ones take freed numbers");
+        table = BlockIcons.allocate(List.of(a, b, c), Set.of(boxed(c)));
+        check(table.size() == 3 && Arrays.equals(table.get(0), new double[20]) && table.get(2) == c,
+            "item icon: freed numbers in between hold an empty face");
+        table = BlockIcons.allocate(List.of(a, b, c), Set.of(boxed(a)));
+        check(table.size() == 1, "item icon: freed numbers at the end are dropped");
+        var data = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(BlockIcons.geometry(List.of(a,b,c))));
+        check(Float.intBitsToFloat(data.getRGB(40,128) << 8) == 3f, "item icon: numerical face texture roundtrip");
+    }
+
+    /** A face record: corners (x, y) in the slot with the texture pixel each samples, in glyph corner order. */
+    private static IconFaces.Face face(String sprite, double[][] corners, double[][] texels, int size) {
+        double[][] edges = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+        double[] record = new double[20];
+        for (int i = 0; i < 4; i++) {
+            record[i * 4] = corners[i][0];
+            record[i * 4 + 1] = corners[i][1];
+            record[i * 4 + 2] = texels[i][0] - edges[i][0] * size;
+            record[i * 4 + 3] = texels[i][1] - edges[i][1] * size;
+        }
+        record[16] = .8; record[17] = .6; record[18] = .4; record[19] = 1;
+        var image = new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        return new IconFaces.Face(sprite, record, new IconAssets.Texture(sprite, image, false, size, size * 2));
+    }
+
+    /**
+     * Flat items as TextDisplay faces: a generated item model is one front sprite; an item picking its model by where it
+     * points or the time is live and keeps its ItemDisplay, as does an item shining by default.
+     */
+    private static void flatItems() throws Exception {
+        Path jar = Files.createTempFile("lumamenu-items", ".jar");
+        try {
+            try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(jar))) {
+                Map<String, String> files = new LinkedHashMap<>();
+                files.put("assets/minecraft/items/emerald.json", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"minecraft:item/emerald\"}}");
+                files.put("assets/minecraft/items/compass.json", "{\"model\":{\"type\":\"minecraft:range_dispatch\",\"property\":\"minecraft:compass\","
+                    + "\"target\":\"spawn\",\"entries\":[],\"fallback\":{\"type\":\"minecraft:model\",\"model\":\"minecraft:item/emerald\"}}}");
+                files.put("assets/minecraft/models/item/generated.json", "{\"parent\":\"builtin/generated\"}");
+                files.put("assets/minecraft/models/item/emerald.json", "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"minecraft:item/emerald\"}}");
+                for (var file : files.entrySet()) {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(file.getKey()));
+                    zip.write(file.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                }
+                var image = new java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                for (int y = 4; y < 12; y++) for (int x = 4; x < 12; x++) image.setRGB(x, y, 0xFF22CC44);
+                zip.putNextEntry(new java.util.zip.ZipEntry("assets/minecraft/textures/item/emerald.png"));
+                ImageIO.write(image, "png", zip);
+                zip.closeEntry();
+            }
+            try (var assets = new IconAssets(null, jar)) {
+                var models = new IconModels(assets);
+                var faces = IconFaces.faces(models.item("minecraft:emerald"));
+                check(!models.live() && faces.size() == 1, "a generated item is one face: " + faces.size());
+                var flat = IconFaces.flat(faces.getFirst());
+                check(flat != null && flat.crop() == null && flat.shown().equals("minecraft:item/emerald")
+                        && java.util.stream.IntStream.range(0, 6).allMatch(i -> Math.abs(flat.affine()[i] - new double[]{1, 0, 0, 1, 0, 0}[i]) < 1e-6),
+                    "a generated item's face is its whole sprite over the slot: " + (flat == null ? null : Arrays.toString(flat.affine())));
+                check(!IconFaces.faces(models.item("minecraft:compass")).isEmpty() && models.live(),
+                    "an item picking its model by the compass is live");
+                models.item("minecraft:emerald");
+                check(!models.live(), "the live mark is per item");
+
+                BlockIcons.use(new BlockIcons.State(Map.of("minecraft:emerald", new BlockIcons.Icon(List.of(), List.of(flat)),
+                    "minecraft:nether_star", new BlockIcons.Icon(List.of(), List.of(flat))), List.of(),
+                    Set.of("minecraft:item/emerald"), "flat-items-test", new byte[0]));
+                var shining = ItemFaces.glint;
+                ItemFaces.glint = "minecraft:nether_star"::equals;
+                try {
+                    var page = Layouts.parse("flat", yamlOf("""
+                        format: 4
+                        id: flat
+                        pages:
+                          flat:
+                            elements:
+                              gem: {item: 'minecraft:emerald', size: [16, 16], at: [100, 90]}
+                              star: {item: 'minecraft:nether_star', size: [16, 16], at: [140, 90]}
+                        """)).get("flat");
+                    Map<String, Layouts.Visual> byId = new HashMap<>();
+                    page.visuals().forEach(v -> byId.put(v.id(), v));
+                    check(byId.containsKey("gem/face-0") && !byId.containsKey("gem") && byId.get("star").kind().equals("item"),
+                        "a flat item becomes a face TextDisplay; one shining by default keeps its ItemDisplay");
+                } finally {
+                    ItemFaces.glint = shining;
+                    BlockIcons.use(null);
+                }
+            }
+        } finally { Files.deleteIfExists(jar); }
+    }
+
+    /**
+     * Unturned blocks as TextDisplay faces: a face becomes its sprite (or a cut-out of it) under an affine map; the page
+     * swaps such a block for its faces, which land exactly on the icon's parallelograms, and keeps everything else.
+     */
+    private static void itemFaces() throws Exception {
+        String texture = "minecraft:block/bookshelf";
+        var top = face(texture, new double[][]{{.5, .0625}, {.0625, .28}, {.5, .4975}, {.9375, .28}},
+            new double[][]{{0, 0}, {0, 16}, {16, 16}, {16, 0}}, 16);
+        var left = face(texture, new double[][]{{.0625, .28}, {.0625, .72}, {.5, .9375}, {.5, .4975}},
+            new double[][]{{0, 8}, {0, 16}, {16, 16}, {16, 8}}, 16);
+        var right = face(texture, new double[][]{{.5, .4975}, {.5, .9375}, {.9375, .72}, {.9375, .28}},
+            new double[][]{{0, 16}, {16, 16}, {16, 0}, {0, 0}}, 16);
+        var flatTop = IconFaces.flat(top);
+        var flatLeft = IconFaces.flat(left);
+        var flatRight = IconFaces.flat(right);
+        check(flatTop != null && flatTop.crop() == null && flatTop.shown().equals(texture)
+                && java.util.stream.IntStream.range(0, 6).allMatch(i -> Math.abs(flatTop.affine()[i] - new double[]{.4375, .2175, -.4375, .2175, .5, .0625}[i]) < 1e-9)
+                && flatTop.argb() == (0xFF << 24 | 204 << 16 | 153 << 8 | 102),
+            "a whole-texture face maps the sprite square onto its parallelogram in its light: " + flatTop);
+        check(flatLeft != null && Arrays.equals(flatLeft.crop(), new int[]{0, 8, 16, 8}) && flatLeft.sheetHeight() == 32
+                && flatLeft.shown().equals(ResourceNamespace.id("face_crop/minecraft/block/bookshelf/0_8_16_8")),
+            "a partial texture region is shown by a cut-out sprite");
+        check(flatRight != null && flatRight.crop() == null, "a quarter-turned texture is still one sprite");
+        check(IconFaces.flat(face(texture, new double[][]{{.1, .1}, {.1, .5}, {.5, .5}, {.5, .5}},
+                new double[][]{{0, 0}, {0, 16}, {16, 16}, {16, 16}}, 16)) == null
+                && IconFaces.flat(face(texture, new double[][]{{.1, .1}, {.1, .5}, {.5, .5}, {.5, .1}},
+                    new double[][]{{16, 0}, {16, 16}, {0, 16}, {0, 0}}, 16)) == null
+                && IconFaces.flat(face(texture, new double[][]{{.1, .1}, {.1, .5}, {.6, .5}, {.5, .1}},
+                    new double[][]{{0, 0}, {0, 16}, {16, 16}, {16, 0}}, 16)) == null
+                && IconFaces.flat(face(texture, new double[][]{{.1, .1}, {.1, .5}, {.5, .5}, {.5, .1}},
+                    new double[][]{{0, 0}, {0, 7.5}, {16, 7.5}, {16, 0}}, 16)) == null,
+            "triangles, mirrored textures, non-parallelograms and cuts off whole pixels stay with the ItemDisplay");
+        for (double[] m : new double[][]{{3, 1, -2, 4}, {0, -2, 5, 0}, {1, 0, 0, 1}, {-2, 1, -1, -3}}) {
+            double[] d = ItemFaces.svd(m[0], m[1], m[2], m[3]);
+            double p = Math.toRadians(d[0]), t = Math.toRadians(d[3]);
+            double[] r = {Math.cos(p) * d[1] * Math.cos(t) - Math.sin(p) * d[2] * Math.sin(t),
+                -Math.cos(p) * d[1] * Math.sin(t) - Math.sin(p) * d[2] * Math.cos(t),
+                Math.sin(p) * d[1] * Math.cos(t) + Math.cos(p) * d[2] * Math.sin(t),
+                -Math.sin(p) * d[1] * Math.sin(t) + Math.cos(p) * d[2] * Math.cos(t)};
+            for (int i = 0; i < 4; i++) check(Math.abs(r[i] - m[i]) < 1e-9, "2x2 decomposition rebuilds " + Arrays.toString(m));
+        }
+        check(ItemFaces.svd(1, 0, 0, -1) == null, "a mirroring map has no rotation-scale-rotation form");
+
+        BlockIcons.use(new BlockIcons.State(Map.of("minecraft:bookshelf", new BlockIcons.Icon(List.of(),
+            List.of(flatTop, flatLeft, flatRight))), List.of(), Set.of(texture), "faces-test", new byte[0]));
+        try {
+            var page = Layouts.parse("faces", yamlOf("""
+                format: 4
+                id: faces
+                data: {dx: {type: literal, source: '3'}}
+                pages:
+                  faces:
+                    elements:
+                      shelf: {item: 'minecraft:bookshelf', size: [32, 32], at: [100, 90], click: 'callback: shelf'}
+                      turned: {item: 'minecraft:bookshelf', size: [16, 16], turn: [0, 45, 0], at: [160, 90]}
+                      dark: {item: 'minecraft:bookshelf', size: [16, 16], dim: true, at: [200, 90]}
+                      stone: {item: 'minecraft:stone', size: [16, 16], at: [240, 90]}
+                      wide: {item: 'minecraft:bookshelf', size: [16, 12], at: [280, 90]}
+                      held: {item: 'minecraft:paper', model: '{dx}', size: [16, 16], at: [320, 90]}
+                      g: {at: ['{dx}', 40], group: {inner: {item: 'minecraft:bookshelf', size: [16, 16], at: [0, 0]}}}
+                """)).get("faces");
+            Map<String, Layouts.Visual> byId = new HashMap<>();
+            page.visuals().forEach(v -> byId.put(v.id(), v));
+            check(byId.keySet().containsAll(List.of("shelf/face-0", "shelf/face-1", "shelf/face-2", "dark/face-0",
+                    "g/inner/face-0")) && !byId.containsKey("shelf") && byId.get("turned").kind().equals("item")
+                    && byId.get("stone").kind().equals("item") && byId.get("wide").kind().equals("item")
+                    && byId.get("held").kind().equals("item") && byId.get("dark/face-0").dim(),
+                "unturned square blocks with faces become face TextDisplays; turned, faceless, stretched and variable ones stay items");
+            check(page.moves().stream().anyMatch(m -> m.visuals().containsAll(List.of("g/inner/face-0", "g/inner/face-2"))),
+                "a variable position moves the faces of the block it moved");
+            check(page.controls().stream().anyMatch(c -> c.id().equals("shelf") && c.box().width() == 32),
+                "the block keeps its click area");
+            var shelfFace = byId.get("shelf/face-0");
+            check(ItemFaces.sprite(shelfFace) && DisplayRenderer.textDisplay(shelfFace) && !DisplayRenderer.dynamicGlyph(shelfFace),
+                "a face is a fixed TextDisplay glyph");
+            var json = JsonParser.parseString(GsonComponentSerializer.gson().serialize(
+                ItemFaces.component(shelfFace, 0xCC9966))).getAsJsonObject();
+            check(json.get("atlas").getAsString().equals(BlockIcons.ATLAS) && json.get("sprite").getAsString().equals(texture)
+                    && json.get("color").getAsString().equalsIgnoreCase("#cc9966"),
+                "a face shows its atlas sprite in its light");
+            var motion = Layouts.parse("faces", yamlOf("""
+                format: 4
+                id: faces
+                pages:
+                  faces:
+                    motion:
+                      loops: {bob: {element: shelf, at: {0: [0, 0], 10: [0, -4]}}}
+                    elements:
+                      shelf: {item: 'minecraft:bookshelf', size: [32, 32], at: [100, 90]}
+                """)).get("faces");
+            check(motion.visuals().size() == 1 && motion.visuals().getFirst().kind().equals("item"),
+                "a block a loop moves keeps its ItemDisplay");
+
+            // Where the faces land: projected back to the canvas they are the icon's parallelograms in the 32-unit box.
+            var prepared = DisplayRenderer.prepare(page, MAPPING);
+            JsonArray fixtures = new JsonArray();
+            List<PacketWrapper<?>> sent = new ArrayList<>();
+            var client = new Client();
+            var renderer = displays((p, packet) -> { serialize(packet); sent.add(packet); });
+            renderer.show(client.player, prepared, Map.of());
+            var metadata = sent.stream().filter(WrapperPlayServerEntityMetadata.class::isInstance)
+                .map(WrapperPlayServerEntityMetadata.class::cast).toList();
+            IconFaces.Flat[] flats = {flatTop, flatLeft, flatRight};
+            for (int n = 0; n < 3; n++) {
+                int index = page.visuals().indexOf(byId.get("shelf/face-" + n));
+                var p = prepared.get(index);
+                double[] m = flats[n].affine();
+                List<double[]> expected = new ArrayList<>();
+                for (double[] st : new double[][]{{0, 0}, {1, 0}, {0, 1}, {1, 1}})
+                    expected.add(new double[]{84 + 32 * (m[0] * st[0] + m[2] * st[1] + m[4]),
+                        74 + 32 * (m[1] * st[0] + m[3] * st[1] + m[5])});
+                var path = HitGeometry.outline(p, MAPPING).getPathIterator(null);
+                double[] point = new double[6];
+                Set<Integer> matched = new HashSet<>();
+                boolean stray = false;
+                StringBuilder seen = new StringBuilder();
+                for (; !path.isDone(); path.next()) {
+                    if (path.currentSegment(point) == java.awt.geom.PathIterator.SEG_CLOSE) continue;
+                    seen.append(String.format(" (%.4f,%.4f)", point[0], point[1]));
+                    int found = -1;
+                    for (int e = 0; e < 4; e++)
+                        if (Math.hypot(expected.get(e)[0] - point[0], expected.get(e)[1] - point[1]) < 1e-3) found = e;
+                    if (found < 0) stray = true; else matched.add(found);
+                }
+                check(matched.size() == 4 && !stray, "face " + n + " lands on its parallelogram:" + seen + " vs "
+                    + expected.stream().map(e -> String.format("(%.4f,%.4f)", e[0], e[1])).toList());
+                var data = metadata.get(index).getEntityMetadata();
+                check(value(data, 16).equals(15728880), "faces are fully lit TextDisplays");
+                JsonObject fixture = new JsonObject();
+                fixture.addProperty("wire", wire(metadata.get(index)));
+                fixture.add("prepared", new Gson().toJsonTree(p));
+                fixture.add("mapping", new Gson().toJsonTree(MAPPING));
+                fixture.addProperty("pitch", client.eye.getPitch());
+                fixture.addProperty("sprite", flats[n].shown());
+                fixture.add("expected", new Gson().toJsonTree(expected));
+                fixtures.add(fixture);
+            }
+            renderer.close(client.player);
+            Files.writeString(Path.of("build/native-evidence/item-faces.json"), new Gson().toJson(fixtures));
+            Path pack = Files.createTempDirectory(root, "faces-pack-");
+            BlockIcons.write(pack, BlockIcons.current());
+            String atlas = Files.readString(pack.resolve("assets/minecraft/atlases/map_decorations.json"));
+            check(atlas.contains("\"minecraft:unstitch\"") && atlas.contains("\"lumamenu:face_crop/minecraft/block/bookshelf/0_8_16_8\"")
+                    && atlas.contains("\"divisor_y\":32"),
+                "cut-out face sprites are unstitched from the loaded texture, measured on its whole sheet");
+        } finally { BlockIcons.use(null); }
+    }
+
+    private static double[] record(double value) {
+        double[] record = new double[20];
+        Arrays.fill(record, value);
+        return record;
+    }
+
+    private static List<Double> boxed(double[] values) {
+        List<Double> list = new ArrayList<>();
+        for (double value : values) list.add(value);
+        return list;
+    }
+
     private static void check(boolean value, String message) {
         if (!value) throw new AssertionError(message);
         checks++;
@@ -93,6 +388,9 @@ public final class MenuChecks {
         packetDialogs();
         resources();
         images();
+        itemIcons();
+        itemFaces();
+        flatItems();
         RotationHitChecks.run(root);
         SharedPropertiesChecks.run(root);
         MessagesChecks.run(root);

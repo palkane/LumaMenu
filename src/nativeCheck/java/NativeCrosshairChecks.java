@@ -102,6 +102,12 @@ final class NativeCrosshairChecks {
                 error = compile(pack, ours, define, zeroToOne);
                 check(error == null, "LumaMenu text.vsh compiles like the client (" + define + ", zeroToOne=" + zeroToOne + "): " + error);
             }
+        String active = ours.replace("#include <lumamenu:item_faces.glsl>", "#define LUMA_FACES 16044");
+        check(!active.equals(ours), "active item-face shader fixture");
+        for (boolean z : new boolean[]{false, true}) {
+            String error = compile(pack, active, "IS_GUI", z);
+            check(error == null, "active item-face shader compiles: " + error);
+        }
         check(compile(pack, ours.replace("gl_VertexIndex", "gl_VertexID"), "IS_GUI", false) != null,
             "fault control: gl_VertexID is not available to the client's Vulkan-style GLSL");
         String gui = Files.readString(pack.resolve("assets/minecraft/shaders/core/gui.vsh"));

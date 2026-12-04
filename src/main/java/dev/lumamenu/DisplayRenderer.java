@@ -1970,7 +1970,8 @@ final class DisplayRenderer {
             }
             case "glyph" -> {
                 data.add(new EntityData<>(23, EntityDataTypes.ADV_COMPONENT, live != null ? live.text()
-                    : glyph == null ? Component.empty() : Component.text(v.content())
+                    : glyph == null ? Component.empty() : ItemFaces.sprite(v) ? ItemFaces.component(v, color(v, variables))
+                    : Component.text(v.content())
                         .font(net.kyori.adventure.key.Key.key(glyph.font())).color(TextColor.color(color(v, variables)))));
                 data.add(new EntityData<>(24, EntityDataTypes.INT, p.lineWidth));
                 data.add(new EntityData<>(25, EntityDataTypes.INT, 0));

@@ -554,6 +554,7 @@ final class Animator {
         Component component;
         if (v.kind().equals("text"))
             component = TextLayout.component(variables.apply(text != null ? text : v.content()), tint, v.text(), v.source());
+        else if (ItemFaces.sprite(v)) component = ItemFaces.component(v, tint);
         else if (v.glyph() != null && v.source().isEmpty())
             component = Component.text(v.content()).font(net.kyori.adventure.key.Key.key(v.glyph().font())).color(TextColor.color(tint));
         else return slot.authored.get(23);

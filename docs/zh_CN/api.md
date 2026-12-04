@@ -29,6 +29,7 @@ LumaMenuApi.Handle handle = menus.open(this, player, "shop",
 | `play(player, loop)` / `stop(player, loop)` | 当前页 `motion:` 里的循环 |
 | `timeline(player, id)` / `stopTimeline(player)` | 时间线 |
 | `shot(player, name)` / `redressStandIn(player)` | 切换镜头机位 / 重发替身装备 |
+| `itemIcon(item, size, y)` | 用模型各面拼成的方块图标（原版方块物品、CraftEngine 物品 ID 或物品模型），GUI 文字，可放进 lore、聊天或 Dialog 文字；边长 `size` 像素，前进 `size + 2`；非方块或图标未构建时为 `null` |
 | `afterClose(player, then)` | 关闭的菜单离开画面后（镜头飞回、退场动效播完）再执行 `then`；关闭后要接着开下一个菜单时在这里开 |
 
 ## Handle

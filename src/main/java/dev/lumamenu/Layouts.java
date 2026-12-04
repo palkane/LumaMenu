@@ -831,6 +831,9 @@ final class Layouts {
             }
         visuals.sort(Comparator.comparingDouble(Visual::z));
         controls.sort(Comparator.comparingDouble(Control::z));
+        Animations.Motion motion = Animations.motion(source);
+        // Unturned blocks become TextDisplay faces (shader packs light no TextDisplay), within the page's display limit.
+        visuals = new ArrayList<>(ItemFaces.expand(visuals, motion, moves, 256));
         String title = source.getString("title", root.getString("title", id));
         String permission = source.getString("permission", root.getString("permission", ""));
         // Unset: look down exactly when an ItemDisplay is on the page.
@@ -857,7 +860,6 @@ final class Layouts {
         int advance = (int) width + 2;
         int bodyWidth = advance + 8;
         if (bodyWidth > 1024) throw new IllegalArgumentException(Messages.tr("layouts.062", id));
-        Animations.Motion motion = Animations.motion(source);
         Page page = new Page(id, title, permission, visuals, controls, regions,
             surface, originX, originY,
             (int) width, (int) height + reach, rows, advance, bodyWidth,

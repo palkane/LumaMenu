@@ -336,6 +336,7 @@ final class ImageCatalog {
         }
         for (String model : new TreeSet<>(usedModels))
             if (model.startsWith(VANILLA)) model(pack, resolve("minecraft:" + model.substring(VANILLA.length())));
+        BlockIcons.write(pack, BlockIcons.current());
     }
 
     private static Map<String, Object> bitmap(String file, int height, int ascent, List<String> chars) {

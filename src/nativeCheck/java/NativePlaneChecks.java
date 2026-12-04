@@ -131,7 +131,62 @@ final class NativePlaneChecks {
         }
         check(!fixtures.isEmpty(), "actual page plane metadata exercised");
         glyph(root);
+        itemFaces(root);
         System.out.println("Native TextDisplay plane/glyph checks passed: " + checks + "; fixtures=" + fixtures.size());
+    }
+
+    /**
+     * Block faces drawn by TextDisplays: the production metadata decodes to an atlas sprite object, and the real
+     * renderer puts the sprite's 8x8 quad (26.3 PlainTextRenderable: pen x..x+8, a pixel above the line to 7 below)
+     * exactly on the face's parallelogram in the canvas.
+     */
+    private static void itemFaces(Path root) throws Exception {
+        var registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        var fixtures = JsonParser.parseString(Files.readString(root.resolve("item-faces.json"))).getAsJsonArray();
+        for (var entry : fixtures) {
+            var fixture = entry.getAsJsonObject();
+            var p = fixture.getAsJsonObject("prepared");
+            var mapping = fixture.getAsJsonObject("mapping");
+            var buffer = new RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(
+                Base64.getDecoder().decode(fixture.get("wire").getAsString())), registries);
+            ClientboundSetEntityDataPacket packet;
+            try {
+                packet = ClientboundSetEntityDataPacket.STREAM_CODEC.decode(buffer);
+                check(buffer.readableBytes() == 0, "native decoder consumes entire face metadata");
+            } finally { buffer.release(); }
+            var data = new HashMap<Integer, Object>();
+            for (var value : packet.packedItems()) data.put(value.id(), value.value());
+            var text = (Component) data.get(23);
+            check(text.getContents() instanceof net.minecraft.network.chat.contents.ObjectContents object
+                    && object.contents() instanceof net.minecraft.network.chat.contents.objects.AtlasSprite sprite
+                    && sprite.sprite().toString().equals(fixture.get("sprite").getAsString()),
+                "a face decodes to its atlas sprite: " + text);
+            check(data.get(16).equals(15728880) && (int) data.get(25) == 0, "a face is fully lit with no background");
+            var pose = new PoseStack();
+            var right = data.containsKey(14) ? (Quaternionf) data.get(14) : new Quaternionf();
+            pose.mulPose(new Transformation((Vector3f) data.get(11), (Quaternionf) data.get(13), (Vector3f) data.get(12), right));
+            var drawn = draw(text, (int) data.get(24), 0, pose, true);
+            check(drawn.size() == 1, "one text run per face");
+            var pen = drawn.getFirst();
+            double pitch = Math.toRadians(fixture.get("pitch").getAsDouble());
+            var rider = new Vector3f(0, (float) (NativeModeChecks.RIDER * Math.cos(pitch)),
+                (float) (NativeModeChecks.RIDER * Math.sin(pitch)));
+            List<float[]> expected = new ArrayList<>();
+            for (var corner : fixture.getAsJsonArray("expected")) {
+                var c = corner.getAsJsonArray();
+                expected.add(new float[]{c.get(0).getAsFloat(), c.get(1).getAsFloat()});
+            }
+            Set<Integer> reached = new HashSet<>();
+            for (float x : new float[]{0, 8}) for (float y : new float[]{-1, 7}) {
+                var plane = pen.pose.transformPosition(new Vector3f(pen.x0 + x, pen.y0 + y, 0)).add(rider).div(f(p, "depth"));
+                check(Math.abs(plane.z + 1) < 1e-4, "a face lies in its layer");
+                float cx = plane.x * f(mapping, "sx") + f(mapping, "ox"), cy = -plane.y * f(mapping, "sy") + f(mapping, "oy");
+                for (int i = 0; i < expected.size(); i++)
+                    if (Math.hypot(expected.get(i)[0] - cx, expected.get(i)[1] - cy) < .01) reached.add(i);
+            }
+            check(reached.size() == 4, "the real renderer puts the face sprite on its parallelogram");
+        }
+        check(fixtures.size() == 3, "three cube faces exercised");
     }
 
     /**
