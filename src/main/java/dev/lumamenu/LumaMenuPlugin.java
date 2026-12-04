@@ -13,6 +13,7 @@ import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetSlot;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerWindowItems;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBossBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerClearTitles;
@@ -636,14 +637,40 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
     }
 
     private void registerRiderGuard(DisplayRenderer renderer) {
-        // Late, so other plugins' passenger edits are kept; vanilla SET_PASSENGERS would otherwise dismount the menu.
+        var mirror = new ViewerPassengers<User>();
+        renderer.selfMount((player, menu) -> {
+            User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
+            if (user == null) return;
+            int vehicle = player.getEntityId();
+            int[] fallback = DisplayRenderer.realPassengers(player);
+            // Resolve against earlier writes on this connection. Our own write must not become the external baseline.
+            ChannelHelper.runInEventLoop(user.getChannel(), () -> user.sendPacketSilently(
+                new WrapperPlayServerSetPassengers(vehicle, mirror.mount(user, fallback, menu))));
+        });
         riderGuard = new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
+            @Override public void onUserDisconnect(UserDisconnectEvent event) { mirror.forget(event.getUser()); }
             @Override public void onPacketSend(PacketSendEvent event) {
-                if (event.getPacketType() != PacketType.Play.Server.SET_PASSENGERS || event.isCancelled()) return;
-                UUID id = event.getUser().getUUID();
-                if (id == null || !renderer.riding(id)) return;
+                var type = event.getPacketType();
+                if (event.isCancelled()) return;
+                User user = event.getUser();
+                if (type == PacketType.Play.Server.RESPAWN || type == PacketType.Play.Server.JOIN_GAME) {
+                    mirror.forget(user);
+                    return;
+                }
+                if (type == PacketType.Play.Server.DESTROY_ENTITIES && mirror.hasRiders(user)) {
+                    mirror.remove(user, new WrapperPlayServerDestroyEntities(event).getEntityIds());
+                    return;
+                }
+                if (type != PacketType.Play.Server.SET_PASSENGERS || user.getUUID() == null) return;
                 var packet = new WrapperPlayServerSetPassengers(event);
-                int[] merged = renderer.passengers(id, packet.getEntityId(), packet.getPassengers());
+                int[] list = packet.getPassengers();
+                int vehicle = packet.getEntityId();
+                if (vehicle != user.getEntityId()) {
+                    if (list.length != 0 && mirror.hasRiders(user)) mirror.remove(user, list);
+                    return;
+                }
+                int[] menu = renderer.menuRiders(user.getUUID(), vehicle);
+                int[] merged = mirror.replace(user, list, menu);
                 if (merged == null) return;
                 packet.setPassengers(merged);
                 event.markForReEncode(true);
