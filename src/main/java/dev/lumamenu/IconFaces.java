@@ -30,8 +30,8 @@ final class IconFaces {
         String cropPath() {
             return "face_crop/" + sprite.replace(':', '/') + "/" + crop[0] + "_" + crop[1] + "_" + crop[2] + "_" + crop[3];
         }
-        /** The atlas sprite this face shows: the texture, or its cut-out rectangle. */
-        String shown() { return crop == null ? sprite : ResourceNamespace.id(cropPath()); }
+        /** The atlas sprite this face shows: the texture's copy in the icon atlas, or its cut-out rectangle. */
+        String shown() { return crop == null ? BlockIcons.sprite(sprite) : ResourceNamespace.id(cropPath()); }
     }
 
     /**

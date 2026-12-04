@@ -50,6 +50,12 @@ public final class MenuChecks {
         JsonObject json = JsonParser.parseString(GsonComponentSerializer.gson().serialize(icon.component(16, -3))).getAsJsonObject();
         JsonArray extra = json.getAsJsonArray("extra");
         check(extra.size() == 7, "item icon: three components per face and a closing space");
+        var own = JsonParser.parseString(GsonComponentSerializer.gson().serialize(new BlockIcons.Icon(List.of(
+            new BlockIcons.Part(BlockIcons.ATLAS, "minecraft:block/stone", 0))).component(16, 0))).getAsJsonObject()
+            .getAsJsonArray("extra").get(1).getAsJsonObject();
+        check(own.get("atlas").getAsString().equals(BlockIcons.ATLAS)
+                && own.get("sprite").getAsString().equals(BlockIcons.sprite("minecraft:block/stone")),
+            "item icon: a face in the icon atlas shows its own sprite ID, not the blocks atlas one");
         Path pack = root.resolve("item-icons");
         BlockIcons.write(pack, new BlockIcons.State(Map.of(), List.of(new double[20]), Set.of("minecraft:entity/bed/red"), "", BlockIcons.geometry(List.of(new double[20]))));
         JsonObject advances = JsonParser.parseString(Files.readString(pack.resolve("assets/lumamenu/font/item_faces.json")))
@@ -83,8 +89,19 @@ public final class MenuChecks {
         catch (IllegalArgumentException expected) { checks++; }
         check(Files.readString(pack.resolve("assets/lumamenu/shaders/include/item_faces.glsl")).startsWith("#define LUMA_FACES 1\n"),
             "item icon: face table written");
-        check(Files.readString(pack.resolve("assets/minecraft/atlases/map_decorations.json")).contains("minecraft:entity/bed/red"),
-            "item icon: textures outside every atlas added to the blocks atlas");
+        var iconAtlas = JsonParser.parseString(Files.readString(pack.resolve("assets/minecraft/atlases/map_decorations.json")))
+            .getAsJsonObject().getAsJsonArray("sources");
+        check(iconAtlas.asList().stream().anyMatch(e -> e.getAsJsonObject().get("resource").getAsString().equals("minecraft:entity/bed/red")
+                && e.getAsJsonObject().get("sprite").getAsString().equals("lumamenu:sprite/minecraft/entity/bed/red")),
+            "item icon: a face texture is added to the icon atlas under a sprite ID of its own");
+        check(iconAtlas.asList().stream().allMatch(e -> e.getAsJsonObject().has("sprite")
+                ? e.getAsJsonObject().get("sprite").getAsString().startsWith("lumamenu:")
+                : e.getAsJsonObject().get("resource").getAsString().startsWith("lumamenu:")),
+            "item icon: the icon atlas defines no sprite ID that another atlas has (26.3 duplicate sprite)");
+        check(BlockIcons.sprite("minecraft:block/stone").equals(ResourceNamespace.id("sprite/minecraft/block/stone"))
+                && BlockIcons.sprite("block/stone").equals(BlockIcons.sprite("minecraft:block/stone"))
+                && BlockIcons.sprite("minecraft:missingno").equals("minecraft:missingno"),
+            "item icon: sprite IDs follow the resource namespace");
         double[] a = record(1), b = record(2), c = record(3), d = record(4);
         List<double[]> table = BlockIcons.allocate(List.of(a, b, c), Set.of(boxed(a), boxed(c), boxed(d)));
         check(table.size() == 3 && table.get(0) == a && Arrays.equals(table.get(1), d) && table.get(2) == c,
@@ -143,7 +160,7 @@ public final class MenuChecks {
                 var faces = IconFaces.faces(models.item("minecraft:emerald"));
                 check(!models.live() && faces.size() == 1, "a generated item is one face: " + faces.size());
                 var flat = IconFaces.flat(faces.getFirst());
-                check(flat != null && flat.crop() == null && flat.shown().equals("minecraft:item/emerald")
+                check(flat != null && flat.crop() == null && flat.shown().equals(BlockIcons.sprite("minecraft:item/emerald"))
                         && java.util.stream.IntStream.range(0, 6).allMatch(i -> Math.abs(flat.affine()[i] - new double[]{1, 0, 0, 1, 0, 0}[i]) < 1e-6),
                     "a generated item's face is its whole sprite over the slot: " + (flat == null ? null : Arrays.toString(flat.affine())));
                 check(!IconFaces.faces(models.item("minecraft:compass")).isEmpty() && models.live(),
@@ -193,7 +210,7 @@ public final class MenuChecks {
         var flatTop = IconFaces.flat(top);
         var flatLeft = IconFaces.flat(left);
         var flatRight = IconFaces.flat(right);
-        check(flatTop != null && flatTop.crop() == null && flatTop.shown().equals(texture)
+        check(flatTop != null && flatTop.crop() == null && flatTop.shown().equals(BlockIcons.sprite(texture))
                 && java.util.stream.IntStream.range(0, 6).allMatch(i -> Math.abs(flatTop.affine()[i] - new double[]{.4375, .2175, -.4375, .2175, .5, .0625}[i]) < 1e-9)
                 && flatTop.argb() == (0xFF << 24 | 204 << 16 | 153 << 8 | 102),
             "a whole-texture face maps the sprite square onto its parallelogram in its light: " + flatTop);
@@ -255,7 +272,7 @@ public final class MenuChecks {
                 "a face is a fixed TextDisplay glyph");
             var json = JsonParser.parseString(GsonComponentSerializer.gson().serialize(
                 ItemFaces.component(shelfFace, 0xCC9966))).getAsJsonObject();
-            check(json.get("atlas").getAsString().equals(BlockIcons.ATLAS) && json.get("sprite").getAsString().equals(texture)
+            check(json.get("atlas").getAsString().equals(BlockIcons.ATLAS) && json.get("sprite").getAsString().equals(BlockIcons.sprite(texture))
                     && json.get("color").getAsString().equalsIgnoreCase("#cc9966"),
                 "a face shows its atlas sprite in its light");
             var motion = Layouts.parse("faces", yamlOf("""

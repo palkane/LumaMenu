@@ -28,9 +28,10 @@ import java.util.function.Consumer;
 /**
  * Item icons in text: every item of the server (vanilla, and CraftEngine items placing blocks) built in GUI text
  * from the real faces of its model, as the 26.3 inventory shows it. Each face is a text {@code object} component
- * showing the face's texture from its atlas; {@code text.vsh} moves the four corners of that sprite to where the face
- * appears and samples its texture. The cached face_data texture contains numerical records, not item pictures;
- * the atlas stitcher loads the material sprites directly from the active pack. Only GUI text runs that
+ * showing the face's texture from {@link #ATLAS}; {@code text.vsh} moves the four corners of that sprite to where the
+ * face appears and samples its texture. The cached face_data texture contains numerical records, not item pictures;
+ * the atlas stitcher loads the material sprites directly from the active pack, under sprite IDs of LumaMenu's own
+ * ({@link #sprite}) so that no ID is defined in two atlases, and face_data sits in the same atlas. Only GUI text runs that
  * shader: lore, chat and Dialog text, not text displays in the world. For menu text displays an item's faces are also
  * kept as plain sprites with the affine map of each ({@link Icon#flat}, drawn by {@link ItemFaces}).
  * <p>
@@ -44,9 +45,19 @@ import java.util.function.Consumer;
  */
 final class BlockIcons {
     /** Bumped whenever the faces change, so every cached item is built again. */
-    static final String GENERATOR = "8";
+    static final String GENERATOR = "9";
     static final net.kyori.adventure.key.Key FONT = ResourceNamespace.key("item_faces");
     static final String ATLAS = "minecraft:map_decorations";
+
+    /**
+     * The sprite ID under which texture {@code texture} is added to {@link #ATLAS}: a name of LumaMenu's own, since 26.3
+     * warns about (and will reject) a sprite ID that another atlas (blocks, items) already defines.
+     */
+    static String sprite(String texture) {
+        if (texture.equals("minecraft:missingno")) return texture;
+        return ResourceNamespace.id(spritePath(texture));
+    }
+    static String spritePath(String texture) { return "sprite/" + IconAssets.key(texture).replace(':', '/'); }
     static final int PAGE = 2048, LIMIT = PAGE * 256;
     /** Space characters of {@link #FONT}: {@code SHIFT + bit} moves -(2000 &lt;&lt; bit), {@code SHIFT + 14 + bit} back. */
     static final int SHIFT = 0xF1000, BACK = 0xF1020, ADVANCES = 0xF1100, MAX_ADVANCE = 256;
@@ -78,7 +89,7 @@ final class BlockIcons {
                 JsonObject sprite = new JsonObject();
                 sprite.addProperty("type", "object");
                 sprite.addProperty("atlas", part.atlas());
-                sprite.addProperty("sprite", part.sprite());
+                sprite.addProperty("sprite", part.atlas().equals(ATLAS) ? sprite(part.sprite()) : part.sprite());
                 sprite.addProperty("color", HIDDEN);
                 sprite.addProperty("shadow_color", payload(size, y) | part.face() / PAGE);
                 extra.add(sprite);
@@ -528,7 +539,7 @@ final class BlockIcons {
 
     /**
      * Writes the face-count include (even for an empty catalog), the numerical data texture, the
-     * spaces font and the textures added to {@link #ATLAS}.
+     * spaces font and the textures added to {@link #ATLAS}, each under its own {@link #sprite} ID.
      */
     static void write(Path pack, State state) throws IOException {
         Path table = pack.resolve("assets/lumamenu/shaders/include/item_faces.glsl");
@@ -547,7 +558,8 @@ final class BlockIcons {
         if (!state.additions().isEmpty()) {
             List<Map<String, String>> sources = new ArrayList<>();
             for (String sprite : new TreeSet<>(state.additions()))
-                if (!sprite.equals("minecraft:missingno")) sources.add(Map.of("type", "minecraft:single", "resource", sprite, "sprite", sprite));
+                if (!sprite.equals("minecraft:missingno"))
+                    sources.add(Map.of("type", "minecraft:single", "resource", sprite, "sprite", "lumamenu:" + spritePath(sprite)));
             sources.add(Map.of("type", "minecraft:single", "resource", "lumamenu:face_data"));
             // Partial texture regions drawn by TextDisplay faces: cut out of the loaded texture (its first frame).
             Map<String, Map<String, Object>> cuts = new TreeMap<>();
