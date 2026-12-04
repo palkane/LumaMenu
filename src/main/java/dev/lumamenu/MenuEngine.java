@@ -54,6 +54,8 @@ final class MenuEngine implements LumaMenuApi {
         default boolean cinematic(Player player) { return true; }
         /** Whether the camera rig may look down (straight down, or along the light in the Nether; see DisplayRenderer.Look). */
         default boolean look(Player player, boolean down) { return false; }
+        /** Whether the viewer is still crouching. A Dialog makes the client release sneak, so a crouching opener stands up a few ticks later; displays built before that would sit 0.3 low on the rig. */
+        default boolean crouching(Player player) { return false; }
         /**
          * {@link Close#CORNER}: no footer, Dialog-body "×" (Esc only with {@code escape}); a corner Dialog closed by Esc
          * tells the server nothing, {@link #input} notices the next movement key. {@link Close#NATIVE}: the visible
@@ -545,12 +547,14 @@ final class MenuEngine implements LumaMenuApi {
         }
         sessions.put(player.getUniqueId(), session);
         if (!takeover) displays.settle(player);
+        session.waitStand = !takeover && host.crouching(player);
         try {
             if (!takeover) {
                 host.mask(player);
                 host.begin(player);
             }
             present(session, true);
+            if (session.waitStand) stand(session, 0);
             events(session, target.openEvents());
             if (timeline != null) playing(session, timeline, Animator.ENTER_DELAY);
         }
@@ -842,7 +846,8 @@ final class MenuEngine implements LumaMenuApi {
         }
         var cached = placed == null ? entry(session.player, mapping, page, session.mode, session.down) : null;
         var prepared = placed == null ? cached.prepared() : placed.prepared();
-        if (entities) displays.show(session.player, prepared, values, session.mode, session.down, hiddenVisuals,
+        if (session.waitStand) { /* displays are built once the viewer stands */ }
+        else if (entities) displays.show(session.player, prepared, values, session.mode, session.down, hiddenVisuals,
             clients.screen(id), host.cinematic(session.player) ? page.cinematic() : null,
             session.timeline != null && session.timeline.page.equals(Themes.base(page.id())) ? session.timeline.plan(page) : Animations.plan(page),
             mapping);
@@ -1539,6 +1544,20 @@ final class MenuEngine implements LumaMenuApi {
         for (Session session : List.copyOf(sessions.values()))
             if (session.owner == owner) close(session.player, Reason.OWNER_DISABLED, true);
     }
+    /**
+     * A Dialog makes the client release sneak, so a viewer who opened crouched stands up a few ticks later and the rider
+     * point rises 0.3. Displays and camera rig are therefore built once the pose has settled (or after 20 ticks, when
+     * a block overhead keeps the viewer crouched), not from the pose at the moment of opening.
+     */
+    private void stand(Session session, int ticks) {
+        host.later(() -> guarded(session.player, () -> {
+            if (!session.waitStand || sessions.get(session.player.getUniqueId()) != session || !session.active()) return;
+            if (host.crouching(session.player) && ticks < 20) { stand(session, ticks + 1); return; }
+            session.waitStand = false;
+            present(session, true);
+        }), 1);
+    }
+
     void tick() {
         for (Session session : List.copyOf(sessions.values())) {
             if (!session.active()) close(session.player, invalidReason(session), true);
@@ -1628,6 +1647,8 @@ final class MenuEngine implements LumaMenuApi {
         Object form;
         /** A presentation skipped while suspended needed new displays (page changed). */
         boolean respawn;
+        /** Opened while crouching: the Dialog is out, the displays wait until the viewer has stood up (see {@link #stand}). */
+        boolean waitStand;
         /** The shown corner Dialog may be closed by Esc: a newly pressed key after {@link #grace} ticks closes the menu. */
         boolean escape;
         int grace;

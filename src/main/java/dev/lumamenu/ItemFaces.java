@@ -54,8 +54,23 @@ final class ItemFaces {
             && v.width() == v.height();
     }
 
+    /**
+     * A plain vanilla item texture ({@code image: minecraft:item/<name>}: untinted, unturned, no transforms) seen as the
+     * item of that name in the inventory pose, so it is drawn by the same TextDisplay faces; {@code v} otherwise.
+     */
+    static Layouts.Visual asItem(Layouts.Visual v) {
+        String prefix = ImageCatalog.MODEL_PREFIX + "vanilla/item/";
+        if (!v.kind().equals("image") || !v.itemModel().startsWith(prefix) || !v.source().isEmpty()
+            || v.color() != 0xFFFFFF || !v.colorSource().isEmpty() || !v.transforms().isEmpty()
+            || v.rx() != 0 || v.ry() != 0 || v.rz() != 0) return v;
+        return new Layouts.Visual(v.id(), "item", v.x(), v.y(), v.z(), v.width(), v.height(), v.size(), 0xFFFFFF, "",
+            "minecraft:" + v.itemModel().substring(prefix.length()), "", 0, 0, 0, 1, 1, 1, List.of(), v.text(), null,
+            v.visibleIf(), true, "", "", v.dim());
+    }
+
     /** The faces of {@code v} as TextDisplay visuals ({@code <id>/face-<n>}); null when it keeps its ItemDisplay. */
     static List<Layouts.Visual> faces(Layouts.Visual v) {
+        v = asItem(v);
         if (!slotPose(v)) return null;
         if (glint.test(v.source())) return null;
         BlockIcons.Icon icon = BlockIcons.icon(v.itemModel().isEmpty() ? v.source() : v.itemModel());

@@ -192,11 +192,15 @@ public final class MenuChecks {
                             elements:
                               gem: {item: 'minecraft:emerald', size: [16, 16], at: [100, 90]}
                               star: {item: 'minecraft:nether_star', size: [16, 16], at: [140, 90]}
+                              pic: {image: 'minecraft:item/emerald', size: [16, 16], at: [180, 90]}
+                              tinted: {image: 'minecraft:item/emerald', size: [16, 16], tintable: true, color: '#FF0000', at: [220, 90]}
                         """)).get("flat");
                     Map<String, Layouts.Visual> byId = new HashMap<>();
                     page.visuals().forEach(v -> byId.put(v.id(), v));
                     check(byId.containsKey("gem/face-0") && !byId.containsKey("gem") && byId.get("star").kind().equals("item"),
                         "a flat item becomes a face TextDisplay; one shining by default keeps its ItemDisplay");
+                    check(byId.containsKey("pic/face-0") && !byId.containsKey("pic") && byId.get("tinted").kind().equals("image"),
+                        "a plain vanilla item texture image is drawn by the item's face TextDisplay; a tinted one keeps its flat model");
                 } finally {
                     ItemFaces.glint = shining;
                     BlockIcons.use(null);

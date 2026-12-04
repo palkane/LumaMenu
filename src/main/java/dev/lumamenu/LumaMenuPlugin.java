@@ -864,6 +864,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             if (user != null && player.isOnline()) hudMask.show(user);
         }
         @Override public boolean look(Player player, boolean down) { return down; }
+        @Override public boolean crouching(Player player) { return player.getPose() == org.bukkit.entity.Pose.SNEAKING; }
         @Override public void requireMain() {
             if (!Bukkit.isPrimaryThread()) throw new IllegalStateException(Messages.tr("luma-menu-plugin.023"));
         }
