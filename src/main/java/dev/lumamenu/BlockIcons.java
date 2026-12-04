@@ -37,7 +37,7 @@ import java.util.function.Consumer;
  * <p>
  * A face is passed to the shader as: a run of {@link #FONT} spaces moving the glyph {@code (face % PAGE + 33)·2000} pixels left
  * (the shader reads the face number from how far left it is, and moves it back), the sprite in colour
- * {@link #HIDDEN} (hidden) with the shadow colour carrying {@link #payload} (the shadow is what is drawn), then spaces
+ * {@link #HIDDEN} (hidden) with the shadow's RGB carrying {@link #payload} (the shadow is what is drawn), then spaces
  * undoing the move and the sprite's 8-pixel advance. The face table is built from the client jar (downloaded from
  * Mojang once, or a configured file) with CraftEngine's packs over it and cached in {@code cache/block-icons/}: when no
  * input changed ({@link #fingerprint}) the saved table is used as is; otherwise only the items whose files changed are
@@ -58,11 +58,13 @@ final class BlockIcons {
         return ResourceNamespace.id(spritePath(texture));
     }
     static String spritePath(String texture) { return "sprite/" + IconAssets.key(texture).replace(':', '/'); }
-    static final int PAGE = 2048, LIMIT = PAGE * 256;
+    static final int PAGE = 2048, PAGES = 64, LIMIT = PAGE * PAGES;
     /** Space characters of {@link #FONT}: {@code SHIFT + bit} moves -(2000 &lt;&lt; bit), {@code SHIFT + 14 + bit} back. */
     static final int SHIFT = 0xF1000, BACK = 0xF1020, ADVANCES = 0xF1100, MAX_ADVANCE = 256;
-    /** Main-glyph colour of a face (hidden by the shader); the shadow carries the payload. */
-    static final String HIDDEN = "#beef02";
+    /** Main-glyph colour of a face (hidden by the shader); the shadow carries the payload. Its top bit is clear. */
+    static final String HIDDEN = "#3eef02";
+    /** Largest icon size and offset range of {@link Icon#component}, as {@link #payload} can carry them. */
+    static final int MAX_SIZE = 128, MIN_Y = -512, MAX_Y = 511;
     private static final Set<String> BLOCK_BEHAVIORS = Set.of("block_item", "wall_block_item",
         "liquid_collision_block_item", "double_high_block_item");
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -81,7 +83,7 @@ final class BlockIcons {
          * would be, followed by a space so that it advances {@code size + 2} in all.
          */
         Component component(int size, int y) {
-            if (size < 1 || size > 1024 || y < -1024 || y > 1023) throw new IllegalArgumentException("icon size/offset");
+            if (size < 1 || size > MAX_SIZE || y < MIN_Y || y > MAX_Y) throw new IllegalArgumentException("icon size/offset");
             String font = FONT.asString();
             JsonArray extra = new JsonArray();
             for (Part part : parts) {
@@ -91,7 +93,7 @@ final class BlockIcons {
                 sprite.addProperty("atlas", part.atlas());
                 sprite.addProperty("sprite", part.atlas().equals(ATLAS) ? sprite(part.sprite()) : part.sprite());
                 sprite.addProperty("color", HIDDEN);
-                sprite.addProperty("shadow_color", payload(size, y) | part.face() / PAGE);
+                sprite.addProperty("shadow_color", 0xFF000000 | payload(size, y) | part.face() / PAGE << 17);
                 extra.add(sprite);
                 extra.add(text(shift(part.face(), true) + Character.toString(BACK), font));
             }
@@ -112,8 +114,12 @@ final class BlockIcons {
         }
     }
 
-    /** Shadow colour of a face: {@code 010} marker, size - 1 (10 bits), y + 1024 (11 bits), page number (8 bits). */
-    static int payload(int size, int y) { return (2 << 29) | (size - 1) << 19 | (y + 1024) << 8; }
+    /**
+     * Shadow RGB of a face: marker bit, page number (6 bits, added by the caller at bit 17), size - 1 (7 bits),
+     * y + 512 (10 bits). Only RGB carries it: 26.3 {@code Font} multiplies the shadow's alpha by the text's (chat lines
+     * fading in and out), so the alpha stays 255 and the shader takes the text's opacity from it.
+     */
+    static int payload(int size, int y) { return 1 << 23 | (size - 1) << 10 | (y - MIN_Y); }
 
     /** The spaces moving a face glyph left by {@code (face % PAGE + 33)·2000} pixels, or back. */
     static String shift(int face, boolean back) {

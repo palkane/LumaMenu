@@ -30,7 +30,7 @@ CLIENT = ZipFile(os.environ["LUMAMENU_CLIENT_JAR"])
 RESOURCES = ROOT / "src/main/resources/resourcepack"
 INCLUDE = re.compile(r"^\s*#(?:include|moj_import) <([^>]+)>", re.MULTILINE)
 CTX = moderngl.create_standalone_context(backend="egl", require=430)
-HIDDEN = (0xBE, 0xEF, 0x02)
+HIDDEN = (0x3E, 0xEF, 0x02)
 
 
 def source(path):
@@ -147,13 +147,13 @@ ATLAS.use(0)
 if "Sampler0" in PROGRAM:
     PROGRAM["Sampler0"].value = 0
 CORNERS = [(0, 0), (0, 1), (1, 1), (1, 0)]
-payload = (2 << 29) | (args.size - 1) << 19 | (0 + 1024) << 8
+payload = 0xFF000000 | 1 << 23 | (args.size - 1) << 10 | (0 + 512)
 shadow = tuple(((payload >> s) & 255) / 255 for s in (16, 8, 0, 24))
 positions, colors, uvs = [], [], []
 for number, (name, parts) in enumerate(icons):
     pen_x, pen_y = 4 + (number % columns) * cell, 4 + (number // columns) * (cell + 10)
     for atlas_id, sprite, face in parts:
-        tagged = payload | (face // 2048)
+        tagged = payload | (face // 2048) << 17
         shadow = tuple(((tagged >> s) & 255) / 255 for s in (16, 8, 0, 24))
         px, py = places[sprite]
         w, h = images[sprite].size

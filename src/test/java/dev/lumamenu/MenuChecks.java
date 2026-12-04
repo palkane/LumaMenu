@@ -74,8 +74,11 @@ public final class MenuChecks {
             check(part == 0 ? !sprite.has("atlas") || sprite.get("atlas").getAsString().equals("minecraft:blocks")
                 : sprite.get("atlas").getAsString().equals("minecraft:chests"), "item icon: sprite keeps its atlas");
             int payload = sprite.get("shadow_color").getAsInt();
-            check(payload >>> 29 == 2 && (payload & 255) == faces[part] / BlockIcons.PAGE && (payload >> 19 & 1023) == 15 && (payload >> 8 & 2047) == 1024 - 3,
-                "item icon: payload carries marker, size and y");
+            check(payload >>> 24 == 0xFF && (payload >> 23 & 1) == 1 && (payload >> 17 & 63) == faces[part] / BlockIcons.PAGE
+                    && (payload >> 10 & 127) == 15 && (payload & 1023) == 512 - 3,
+                "item icon: payload RGB carries marker, page, size and y; alpha stays opaque for the text's fading");
+            check(!String.format("#%06x", payload & 0xFFFFFF).equalsIgnoreCase(BlockIcons.HIDDEN),
+                "item icon: a payload never looks like the hidden main glyph");
             pen += 8;
             for (int cp : back.get("text").getAsString().codePoints().toArray()) pen += advances.get(Character.toString(cp)).getAsInt();
             check(pen == 0, "item icon: face " + faces[part] + " leaves the pen where it started");
@@ -87,6 +90,13 @@ public final class MenuChecks {
             "item icon: the largest face number stays exact in floats");
         try { icon.component(0, 0); check(false, "item icon: size 0 rejected"); }
         catch (IllegalArgumentException expected) { checks++; }
+        try { icon.component(BlockIcons.MAX_SIZE + 1, 0); check(false, "item icon: size above the payload rejected"); }
+        catch (IllegalArgumentException expected) { checks++; }
+        try { icon.component(16, BlockIcons.MAX_Y + 1); check(false, "item icon: offset above the payload rejected"); }
+        catch (IllegalArgumentException expected) { checks++; }
+        check(icon.component(BlockIcons.MAX_SIZE, BlockIcons.MIN_Y) != null && (BlockIcons.payload(BlockIcons.MAX_SIZE, BlockIcons.MAX_Y)
+                | (BlockIcons.PAGES - 1) << 17) == 0xFFFFFF, "item icon: the largest size, offset and page fill the RGB exactly");
+        check(Integer.parseInt(BlockIcons.HIDDEN.substring(1), 16) >>> 23 == 0, "item icon: the hidden colour has no marker bit");
         check(Files.readString(pack.resolve("assets/lumamenu/shaders/include/item_faces.glsl")).startsWith("#define LUMA_FACES 1\n"),
             "item icon: face table written");
         var iconAtlas = JsonParser.parseString(Files.readString(pack.resolve("assets/minecraft/atlases/map_decorations.json")))

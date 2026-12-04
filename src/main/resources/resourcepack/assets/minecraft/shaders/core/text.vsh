@@ -32,10 +32,10 @@ layout(location = 3) out vec2 texCoord0;
 #ifdef IS_GUI
 uniform sampler2D Sampler0;
 // LumaMenu item icons (BlockIcons): each face is an atlas sprite moved (face % 2048 + 33)*2000 pixels left by spaces. Its glyph
-// in colour #BEEF02 is hidden; its shadow, whose colour is the payload (010 marker, size - 1: 10 bits, y + 1024: 11
-// bits, 8 page bits), is moved onto the face: corner k goes to the slot position of record row k (times size), its texture
-// coordinate is offset by that row's texture pixels, and it takes the record's colour (row 4).
-const uvec3 LUMA_FACE_HIDDEN = uvec3(190u, 239u, 2u);
+// in colour #3EEF02 is hidden; its shadow, whose RGB is the payload (marker bit, 6 page bits, size - 1: 7 bits, y + 512:
+// 10 bits; the alpha is the text's opacity), is moved onto the face: corner k goes to the slot position of record row k
+// (times size), its texture coordinate is offset by that row's texture pixels, and it takes the record's colour (row 4).
+const uvec3 LUMA_FACE_HIDDEN = uvec3(62u, 239u, 2u);
 #if LUMA_FACES > 0
 uvec3 luma_rgb(ivec2 p) { return uvec3(round(texelFetch(Sampler0, p, 0).rgb * 255.0)); }
 bool luma_header(ivec2 p, ivec2 dims, out ivec2 origin) {
@@ -97,21 +97,22 @@ void main() {
     int localFace = int(floor((-guiProjection[3].x / guiProjection[0].x - Position.x) / 2000.0 + 0.5)) - 33;
     if (localFace >= 0 && localFace < 2048) {
         uvec4 bytes = uvec4(round(Color * 255.0));
-        uint payload = (bytes.a << 24u) | (bytes.r << 16u) | (bytes.g << 8u) | bytes.b;
+        uint payload = (bytes.r << 16u) | (bytes.g << 8u) | bytes.b;
         if (bytes.rgb == LUMA_FACE_HIDDEN) vertexColor.a = 0.0;
-        else if ((payload >> 29u) == 2u) {
-            int face = int(payload & 255u) * 2048 + localFace;
+        else if ((payload >> 23u) == 1u) {
+            int face = int((payload >> 17u) & 63u) * 2048 + localFace;
             ivec2 dataOrigin;
             if (face >= LUMA_FACES || !luma_origin(dataOrigin)) { vertexColor.a = 0.0; return; }
             int corner = gl_VertexIndex % 4;
-            float size = float(((payload >> 19u) & 1023u) + 1u);
-            float y = float(int((payload >> 8u) & 2047u) - 1024);
+            float size = float(((payload >> 10u) & 127u) + 1u);
+            float y = float(int(payload & 1023u) - 512);
             vec4 row = luma_row(dataOrigin, face * 20 + corner * 4);
             // The shadow sits one pixel right and down of the glyph; the sprite glyph is 8 pixels square.
             vec2 origin = vec2(Position.x + float((localFace + 33) * 2000), Position.y) - LUMA_CORNERS[corner] * 8.0 - vec2(1.0);
             gl_Position = guiProjection * vec4(origin + row.xy * size + vec2(0.0, y), Position.z, 1.0);
             texCoord0 = UV0 + row.zw / vec2(textureSize(Sampler0, 0));
-            vertexColor = luma_row(dataOrigin, face * 20 + 16);
+            // The shadow's alpha is the text's opacity (a fading chat line): the face fades with it.
+            vertexColor = luma_row(dataOrigin, face * 20 + 16) * vec4(1.0, 1.0, 1.0, Color.a);
         }
         return;
     }
