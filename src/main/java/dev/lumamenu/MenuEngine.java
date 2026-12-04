@@ -547,14 +547,14 @@ final class MenuEngine implements LumaMenuApi {
         }
         sessions.put(player.getUniqueId(), session);
         if (!takeover) displays.settle(player);
-        session.waitStand = !takeover && host.crouching(player);
+        session.waitStand = !takeover && (host.crouching(player) || session.keys != 0);
         try {
             if (!takeover) {
                 host.mask(player);
                 host.begin(player);
             }
             present(session, true);
-            if (session.waitStand) stand(session, 0);
+            if (session.waitStand) stand(session, 0, 0);
             events(session, target.openEvents());
             if (timeline != null) playing(session, timeline, Animator.ENTER_DELAY);
         }
@@ -1544,15 +1544,28 @@ final class MenuEngine implements LumaMenuApi {
         for (Session session : List.copyOf(sessions.values()))
             if (session.owner == owner) close(session.player, Reason.OWNER_DISABLED, true);
     }
+    /** Ticks after the viewer has stood up before the rig is built, so vanilla's camera eye-height easing has settled. */
+    static final int STAND_SETTLE = 6;
+
     /**
      * A Dialog makes the client release sneak, so a viewer who opened crouched stands up a few ticks later and the rider
      * point rises 0.3. Displays and camera rig are therefore built once the pose has settled (or after 20 ticks, when
      * a block overhead keeps the viewer crouched), not from the pose at the moment of opening.
+     * <p>Standing alone is not enough: vanilla eases the camera eye height toward its camera entity's by half the gap
+     * each tick (see {@link DisplayRenderer#show}), so a camera switched on the first standing tick would still slide
+     * the view for several ticks. The rig is therefore built {@link #STAND_SETTLE} ticks after the server has seen the
+     * standing pose and the key release; the Dialog is already out, so the wait is not visible.
+     * <p>The same wait covers movement keys held at the moment of opening: once the camera is on the rig the client
+     * no longer refreshes its movement input from the keys (LocalPlayer.applyInput needs the camera on the player),
+     * so a key held while switching would leave the body walking on, unseen by the server. The Dialog releases the
+     * keys first, and the rig is built after the server has seen the release.
      */
-    private void stand(Session session, int ticks) {
+    private void stand(Session session, int settled, int waited) {
         host.later(() -> guarded(session.player, () -> {
             if (!session.waitStand || sessions.get(session.player.getUniqueId()) != session || !session.active()) return;
-            if (host.crouching(session.player) && ticks < 20) { stand(session, ticks + 1); return; }
+            boolean ready = !host.crouching(session.player) && session.keys == 0;
+            if (!ready && waited < 20) { stand(session, 0, waited + 1); return; }
+            if (ready && settled < STAND_SETTLE) { stand(session, settled + 1, waited + 1); return; }
             session.waitStand = false;
             present(session, true);
         }), 1);
@@ -1647,7 +1660,7 @@ final class MenuEngine implements LumaMenuApi {
         Object form;
         /** A presentation skipped while suspended needed new displays (page changed). */
         boolean respawn;
-        /** Opened while crouching: the Dialog is out, the displays wait until the viewer has stood up (see {@link #stand}). */
+        /** Opened while crouching or with a movement key held: the Dialog is out, the displays wait until the viewer has stood up and released the keys (see {@link #stand}). */
         boolean waitStand;
         /** The shown corner Dialog may be closed by Esc: a newly pressed key after {@link #grace} ticks closes the menu. */
         boolean escape;

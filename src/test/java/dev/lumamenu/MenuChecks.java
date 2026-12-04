@@ -3635,6 +3635,23 @@ public final class MenuChecks {
         check(owned.active() && host.corners.size() == shows, "while suspended keys do not close and updates wait");
         owned.resume();
         check(host.corners.size() == shows + 1 && engine.stamp(client.id) != null, "resume shows the menu's Dialog again");
+        engine.close(client.player);
+        client.input = keys("F");
+        var walking = engine.open(owner.plugin, client.player, "plain", Map.of(), a -> {}, c -> {});
+        check(walking.active() && !renderer.riding(client.id),
+            "opened while a movement key is held: only the Dialog is out, the camera rig is not built yet");
+        host.runLater();
+        check(!renderer.riding(client.id), "the rig keeps waiting while the key is still held");
+        engine.input(client.player, keys(""));
+        host.runLater();
+        check(!renderer.riding(client.id), "after the key is released the rig still waits for the camera eye-height easing to settle");
+        for (int i = 0; i < MenuEngine.STAND_SETTLE; i++) host.runLater();
+        check(renderer.riding(client.id), "once the key is released and the easing has settled the rig is built");
+        engine.close(client.player);
+        client.input = null;
+        engine.open(owner.plugin, client.player, "plain", Map.of(), a -> {}, c -> {});
+        check(renderer.riding(client.id), "no movement key held: the rig is built at once");
+        engine.close(client.player);
         check(host.errors.isEmpty(), "Esc sessions report no failures");
     }
 
