@@ -3592,6 +3592,7 @@ public final class MenuChecks {
         check(host.commands.equals(List.of("balance")) && handle.active(), "command-in-place keeps the menu open");
         String plainBody = GsonComponentSerializer.gson().serialize(host.body(client.id));
         engine.debug(client.player, true);
+        check(host.titles.get(client.id).matches("TextDisplay: [0-9]+   ItemDisplay: [0-9]+"), "debug shows both page display counts");
         String debugBody = GsonComponentSerializer.gson().serialize(host.body(client.id));
         check(!plainBody.contains("lumamenu:hit_debug") && debugBody.contains("lumamenu:hit_debug")
             && debugBody.contains("[调试] g · X ") && handle.active() && "a".equals(handle.page()),
@@ -3600,6 +3601,7 @@ public final class MenuChecks {
         click.accept(200, 120);
         check(host.commands.size() == commandsBefore + 1 && handle.active(), "clicks still work with the debug overlay");
         engine.debug(client.player, false);
+        check(host.titles.get(client.id).isBlank(), "debug off removes both counts");
         check(!GsonComponentSerializer.gson().serialize(host.body(client.id)).contains("lumamenu:hit_debug"),
             "debug off restores the plain hit surface");
         click.accept(100, 155);
@@ -3857,6 +3859,10 @@ public final class MenuChecks {
         Set<Integer> ids = new HashSet<>();
         for (var spawn : spawns)
             check(spawn.getEntityId() < 0 && ids.add(spawn.getEntityId()), "distinct private negative entity IDs");
+        long textCount = spawns.stream().filter(spawn -> spawn.getEntityType() == EntityTypes.TEXT_DISPLAY).count();
+        long itemCount = spawns.stream().filter(spawn -> spawn.getEntityType() == EntityTypes.ITEM_DISPLAY).count();
+        check(renderer.debugCounts(prepared, s -> s.replace("{status}", "native")).equals(
+            "TextDisplay: " + textCount + "   ItemDisplay: " + itemCount), "debug counts match page spawn packets");
         var rig = spawns.stream().filter(spawn -> spawn.getEntityType() == EntityTypes.INTERACTION).toList();
         check(rig.size() == 2 && spawns.size() == prepared.size() + 2
             && spawns.subList(0, prepared.size()).stream().noneMatch(rig::contains),

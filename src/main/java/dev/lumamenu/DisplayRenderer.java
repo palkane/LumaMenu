@@ -989,6 +989,11 @@ final class DisplayRenderer {
         refresh(player, variables, hidden);
     }
 
+    String debugCounts(List<Prepared> page, UnaryOperator<String> variables) {
+        long text = page.stream().filter(p -> textDisplay(choose(p, variables).visual)).count();
+        return "TextDisplay: " + text + "   ItemDisplay: " + (page.size() - text);
+    }
+
     static EntityType type(Layouts.Visual v) { return textDisplay(v) ? EntityTypes.TEXT_DISPLAY : EntityTypes.ITEM_DISPLAY; }
 
     /**

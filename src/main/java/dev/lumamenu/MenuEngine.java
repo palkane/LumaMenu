@@ -153,10 +153,10 @@ final class MenuEngine implements LumaMenuApi {
         }
     }
     /** The menu Dialog as sent, minus the actions behind its tokens. */
-    private record Shown(ActionTokens.Page actions, Component body, ClickEvent exit, Close close, boolean escape) {
+    private record Shown(ActionTokens.Page actions, Component body, ClickEvent exit, Close close, boolean escape, Component title) {
         boolean same(Shown other) {
             return other != null && actions.nonce.equals(other.actions.nonce) && close == other.close
-                && escape == other.escape && exit.equals(other.exit) && body.equals(other.body);
+                && escape == other.escape && exit.equals(other.exit) && body.equals(other.body) && title.equals(other.title);
         }
     }
     private long presentations;
@@ -882,6 +882,7 @@ final class MenuEngine implements LumaMenuApi {
         String noticeText = host.screenNotice();
         var notice = noticeText.isEmpty() || frame.screen() == 0 || clients.screen(id) != null
             ? null : HitSurface.notice(noticeText, frame);
+        Component title = Component.text(debug.contains(id) ? displays.debugCounts(prepared, values) : " ");
         java.util.function.Function<ActionTokens.Page, Shown> build = actions -> {
             Map<Integer, ClickEvent> clicks = new HashMap<>();
             acting.forEach((index, control) -> clicks.put(index, actions.bind(() -> {
@@ -898,7 +899,7 @@ final class MenuEngine implements LumaMenuApi {
             Component body = HitSurface.frame(HitSurface.bind(surface, lifts, clicks, tips, allowed, from, rows,
                 page.surfaceOriginX(), page.surfaceAdvance(), HitSurface.ADVANCE, chrome ? hit.chrome() : null, exit,
                 overlay), page.surfaceOriginY(), from, rows, HitSurface.ADVANCE, close.footer(), frame, notice);
-            return new Shown(actions, body, exit, close, escape);
+            return new Shown(actions, body, exit, close, escape, title);
         };
         // Only values changed and the client still shows this menu's Dialog with unused tokens: if the Dialog comes out
         // the same, it is not sent again and keeps its nonce, so a click already on its way (typing text refreshes
@@ -912,7 +913,7 @@ final class MenuEngine implements LumaMenuApi {
         stamps.put(id, new Stamp(session.id, next.actions().nonce, ++presentations));
         session.shown = next;
         if (!resend) return;
-        host.show(session.player, next.body(), next.exit(), HitSurface.BODY_WIDTH, close, escape);
+        host.show(session.player, next.body(), next.exit(), HitSurface.BODY_WIDTH, close, escape, next.title());
         session.escape = close == Close.CORNER && escape;
         session.grace = ESCAPE_GRACE_TICKS;
     }
