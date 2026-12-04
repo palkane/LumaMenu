@@ -3917,6 +3917,7 @@ public final class MenuChecks {
         check(host.commands.equals(List.of("balance")) && handle.active(), "command-in-place keeps the menu open");
         String plainBody = GsonComponentSerializer.gson().serialize(host.body(client.id));
         engine.debug(client.player, true);
+        check(host.titles.get(client.id).matches("TextDisplay: [0-9]+   ItemDisplay: [0-9]+"), "debug shows both page display counts");
         String debugBody = GsonComponentSerializer.gson().serialize(host.body(client.id));
         check(!plainBody.contains("lumamenu:hit_debug") && debugBody.contains("lumamenu:hit_debug")
             && debugBody.contains("[调试] g · X ") && handle.active() && "a".equals(handle.page()),
@@ -3925,6 +3926,7 @@ public final class MenuChecks {
         click.accept(200, 120);
         check(host.commands.size() == commandsBefore + 1 && handle.active(), "clicks still work with the debug overlay");
         engine.debug(client.player, false);
+        check(host.titles.get(client.id).isBlank(), "debug off removes both counts");
         check(!GsonComponentSerializer.gson().serialize(host.body(client.id)).contains("lumamenu:hit_debug"),
             "debug off restores the plain hit surface");
         click.accept(100, 155);
@@ -4182,6 +4184,10 @@ public final class MenuChecks {
         Set<Integer> ids = new HashSet<>();
         for (var spawn : spawns)
             check(spawn.getEntityId() < 0 && ids.add(spawn.getEntityId()), "distinct private negative entity IDs");
+        long textCount = spawns.stream().filter(spawn -> spawn.getEntityType() == EntityTypes.TEXT_DISPLAY).count();
+        long itemCount = spawns.stream().filter(spawn -> spawn.getEntityType() == EntityTypes.ITEM_DISPLAY).count();
+        check(renderer.debugCounts(prepared, s -> s.replace("{status}", "native")).equals(
+            "TextDisplay: " + textCount + "   ItemDisplay: " + itemCount), "debug counts match page spawn packets");
         var rig = spawns.stream().filter(spawn -> spawn.getEntityType() == EntityTypes.INTERACTION).toList();
         check(rig.size() == 2 && spawns.size() == prepared.size() + 2
             && spawns.subList(0, prepared.size()).stream().noneMatch(rig::contains),
@@ -4222,11 +4228,14 @@ public final class MenuChecks {
             "the client camera moves onto the rig only after it is mounted");
         check(spawns.subList(0, prepared.size()).stream().map(spawn -> spawn.getPosition().getY()).distinct().count() == 1,
             "all displays share one rider anchor");
-        check(Arrays.equals(renderer.passengers(first.id, 4321, new int[]{77}), DisplayRenderer.compose(new int[]{77}, mounted)),
-            "vanilla passenger update for the viewer keeps menu displays mounted");
-        check(renderer.passengers(first.id, 4321, DisplayRenderer.compose(new int[]{77}, mounted)) == null
-            && renderer.passengers(first.id, 99, new int[]{77}) == null && renderer.passengers(UUID.randomUUID(), 4321, new int[0]) == null,
-            "already merged, other vehicles and other viewers stay untouched");
+        var mirror = new ViewerPassengers<UUID>();
+        int[] menu = renderer.menuRiders(first.id, 4321), vanilla = {77}, none = {};
+        int[] combined = DisplayRenderer.compose(vanilla, mounted);
+        check(Arrays.equals(mirror.replace(first.id, vanilla, menu), combined), "external update preserves menu riders");
+        check(mirror.replace(first.id, combined, menu) == null && Arrays.equals(mirror.mount(first.id, none, none), vanilla),
+            "already merged update is not rewritten or remembered as external menu riders");
+        check(renderer.menuRiders(first.id, 99).length == 0 && renderer.menuRiders(second.id, 4321).length == 0,
+            "other vehicles and viewers stay untouched");
         renderer.show(second.player, prepared, Map.of());
         check(sent.stream().noneMatch(WrapperPlayServerEntityTeleport.class::isInstance), "no position packets at all");
         List<PacketWrapper<?>> scaledSent = new ArrayList<>();
@@ -4272,6 +4281,7 @@ public final class MenuChecks {
             && sent.stream().allMatch(packet -> packet instanceof WrapperPlayServerEntityMetadata metadata
                 && metadata.getEntityMetadata().size() == 1 && metadata.getEntityMetadata().getFirst().getIndex() == 23),
             "a page change that only changes a text sends just that text");
+        passengerMirror(prepared);
         pageChanges();
         animations();
         sent.clear();
@@ -4288,7 +4298,7 @@ public final class MenuChecks {
             && sent.getLast() instanceof WrapperPlayServerDestroyEntities gone && gone.getEntityIds().length == prepared.size() + 2,
             "closing returns the camera to the player before removing displays and rig");
         check(!renderer.active(first.id) && renderer.active(second.id), "close affects one UUID only");
-        check(!renderer.riding(first.id) && renderer.passengers(first.id, 4321, new int[]{77}) == null && renderer.riding(second.id),
+        check(!renderer.riding(first.id) && renderer.menuRiders(first.id, 4321).length == 0 && renderer.riding(second.id),
             "closed menus stop rewriting the viewer's passenger packets");
         renderer.close(second.player);
         List<PacketWrapper<?>> failed = new ArrayList<>();
@@ -4346,6 +4356,33 @@ public final class MenuChecks {
      * Page changes reconcile the shown displays: whatever the switch sends, the client ends up holding exactly what a
      * fresh open of the target page would give it, with one rig and every display mounted, and far fewer packets.
      */
+    private static void passengerMirror(List<DisplayRenderer.Prepared> page) {
+        var viewer = new Client();
+        var mirror = new ViewerPassengers<UUID>();
+        int[] real = {71}, external = {71, -93, 84}, none = {};
+        List<int[]> writes = new ArrayList<>();
+        var renderer = displays((p, packet) -> {});
+        renderer.selfMount((p, menu) -> writes.add(mirror.mount(p.getUniqueId(), real, menu)));
+        mirror.replace(viewer.id, external, none);
+        renderer.show(viewer.player, page, Map.of());
+        check(Arrays.equals(writes.getLast(), DisplayRenderer.compose(external, renderer.menuRiders(viewer.id, 4321))),
+            "first open preserves real and packet-only passengers in wire order");
+        mirror.remove(viewer.id, new int[]{84}); // moved to another vehicle or destroyed
+        renderer.show(viewer.player, page.subList(0, 1), Map.of());
+        check(writes.size() == 2 && Arrays.equals(writes.getLast(), DisplayRenderer.compose(new int[]{71, -93},
+            renderer.menuRiders(viewer.id, 4321))), "page replacement does not revive removed or old menu riders");
+        renderer.close(viewer.player);
+        mirror.replace(viewer.id, none, none);
+        renderer.show(viewer.player, page, Map.of());
+        check(Arrays.equals(writes.getLast(), renderer.menuRiders(viewer.id, 4321)), "an explicit empty list wins over Bukkit");
+        renderer.close(viewer.player);
+        mirror.forget(viewer.id);
+        renderer.show(viewer.player, page, Map.of());
+        check(Arrays.equals(writes.getLast(), DisplayRenderer.compose(real, renderer.menuRiders(viewer.id, 4321))),
+            "a new connection or world falls back to real passengers until its first update");
+        renderer.close(viewer.player);
+    }
+
     private static void pageChanges() throws Exception {
         var pages = demo();
         var viewer = new Client();

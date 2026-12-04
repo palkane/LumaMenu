@@ -57,6 +57,9 @@ final class DisplayRenderer {
     static final byte NONE_CONTEXT = 0, GUI_CONTEXT = 6;
     private static final AtomicInteger IDS = new AtomicInteger(-2_000_000), SERIALS = new AtomicInteger();
     private final BiConsumer<Player, PacketWrapper<?>> sender;
+    private BiConsumer<Player, int[]> selfMount = (player, menu) -> send(player,
+        new WrapperPlayServerSetPassengers(player.getEntityId(), compose(realPassengers(player), menu)));
+    void selfMount(BiConsumer<Player, int[]> wire) { selfMount = wire; }
     /** Standing 26.3 Avatar: passenger attachment at height 1.8, eye at 1.62 (both scale with the SCALE attribute). */
     static final double RIDER_ABOVE_EYE = (double) 1.8f - (double) 1.62f;
     /** Vanilla eye height of a scalable box ({@code EntityDimensions.defaultEyeHeight}): 0.85 of its height. */
@@ -711,7 +714,7 @@ final class DisplayRenderer {
                 int[] mounted = view.mounted();
                 riding.put(player.getUniqueId(), new Riding(player.getEntityId(), mounted));
                 if (!sameIds(previous.mounted(), mounted))
-                    send(player, new WrapperPlayServerSetPassengers(player.getEntityId(), compose(realPassengers(player), mounted)));
+                    selfMount.accept(player, mounted);
                 retire(previous, kept);
                 if (view.anim != null) view.anim.launch();
                 return;
@@ -726,7 +729,7 @@ final class DisplayRenderer {
             int vehicle = player.getEntityId();
             int[] mounted = view.mounted();
             riding.put(player.getUniqueId(), new Riding(vehicle, mounted));
-            send(player, new WrapperPlayServerSetPassengers(vehicle, compose(realPassengers(player), mounted)));
+            selfMount.accept(player, mounted);
             if (!view.overlay) {
                 send(player, new WrapperPlayServerSetPassengers(view.foot, new int[]{view.camera}));
                 send(player, new WrapperPlayServerCamera(view.camera));
@@ -851,18 +854,16 @@ final class DisplayRenderer {
         return result.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    /** Cheap pre-check so unaffected players' passenger packets are never decoded. */
+    /** Whether this viewer currently has menu entities riding their own player. */
     boolean riding(UUID viewer) { return riding.containsKey(viewer); }
 
-    /** Netty thread: replacement passenger list for the viewer's own vehicle packet, or null when unaffected. */
-    int[] passengers(UUID viewer, int vehicle, int[] outgoing) {
-        Riding state = riding.get(viewer);
-        if (state == null || state.vehicle != vehicle) return null;
-        int[] merged = compose(outgoing, state.passengers);
-        return Arrays.equals(merged, outgoing) ? null : merged;
+    private static final int[] NO_RIDERS = {};
+    int[] menuRiders(UUID viewer, int vehicle) {
+        Riding active = riding.get(viewer);
+        return active != null && active.vehicle == vehicle ? active.passengers : NO_RIDERS;
     }
 
-    private static int[] realPassengers(Player player) {
+    static int[] realPassengers(Player player) {
         List<Entity> passengers = player.getPassengers();
         return passengers == null ? new int[0] : passengers.stream().mapToInt(Entity::getEntityId).toArray();
     }
@@ -988,6 +989,11 @@ final class DisplayRenderer {
         refresh(player, variables, hidden);
     }
 
+    String debugCounts(List<Prepared> page, UnaryOperator<String> variables) {
+        long text = page.stream().filter(p -> textDisplay(choose(p, variables).visual)).count();
+        return "TextDisplay: " + text + "   ItemDisplay: " + (page.size() - text);
+    }
+
     static EntityType type(Layouts.Visual v) { return textDisplay(v) ? EntityTypes.TEXT_DISPLAY : EntityTypes.ITEM_DISPLAY; }
 
     /**
@@ -1039,7 +1045,7 @@ final class DisplayRenderer {
         merge(view.state[i] = new LinkedHashMap<>(), data);
         send(player, new WrapperPlayServerEntityMetadata(id, data));
         if (onCamera) send(player, new WrapperPlayServerSetPassengers(view.shot.camera, riders(view.shot, view.ids)));
-        else send(player, new WrapperPlayServerSetPassengers(player.getEntityId(), compose(realPassengers(player), view.mounted())));
+        else selfMount.accept(player, view.mounted());
     }
 
     void close(Player player) { closeLater(player, null); }
@@ -1267,7 +1273,7 @@ final class DisplayRenderer {
         }
         int[] mounted = view.mounted();
         riding.put(player.getUniqueId(), new Riding(player.getEntityId(), mounted));
-        send(player, new WrapperPlayServerSetPassengers(player.getEntityId(), compose(realPassengers(player), mounted)));
+        selfMount.accept(player, mounted);
         if (view.anim != null) view.anim.launch();
     }
 
