@@ -12,6 +12,8 @@ import java.util.*;
  */
 final class CalibrationPresets {
     static final int MAX = 5;
+    /** Longest preset name in code points: the name, the in-use mark and the GUI height fit one list button. */
+    static final int NAME_LIMIT = 12;
     record Preset(int slot, String name, Calibration.Mapping mapping, Calibration.Frame frame) {}
 
     private final SharedProperties file;
@@ -76,6 +78,30 @@ final class CalibrationPresets {
     void activate(UUID player, int slot) throws IOException {
         check(slot);
         file.put(player + ".active", String.valueOf(slot));
+    }
+
+    /**
+     * Renames the preset in {@code slot} if it is still called {@code expected}; a blank name restores the default.
+     * Returns the stored name, or null when the preset is gone or was changed meanwhile.
+     */
+    String rename(UUID player, int slot, String expected, String name) throws IOException {
+        check(slot);
+        String clean = name == null ? "" : name.strip();
+        if (clean.isEmpty()) clean = name(slot);
+        if (clean.codePointCount(0, clean.length()) > NAME_LIMIT)
+            throw new IllegalArgumentException(Messages.tr("calibration-presets.004", NAME_LIMIT));
+        if (clean.codePoints().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException(Messages.tr("calibration-presets.003"));
+        String stored = clean;
+        boolean[] renamed = {false};
+        file.update(latest -> {
+            String value = latest.getProperty(player + "." + slot);
+            int tab = value == null ? -1 : value.indexOf('\t');
+            if (tab < 0 || !value.substring(0, tab).equals(expected)) return Map.of();
+            renamed[0] = true;
+            return Map.of(player + "." + slot, stored + value.substring(tab));
+        });
+        return renamed[0] ? stored : null;
     }
 
     /** Deletes the preset; the active marker goes with it. */

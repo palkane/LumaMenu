@@ -127,9 +127,11 @@ final class PacketDialogs {
         for (int i = 0; i < view.labels().size(); i++) {
             int index = i;
             choices.put("use-" + i, payload -> chosen.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.USE, index)));
+            choices.put("rename-" + i, payload -> chosen.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.RENAME, index)));
             choices.put("delete-" + i, payload -> chosen.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.DELETE, index)));
             buttons.add(button(Component.text(view.labels().get(i)), Component.text(Messages.tr("luma-menu-plugin.019")),
                 200, fixed(id, "use-" + i)));
+            buttons.add(button(Component.text(Messages.tr("luma-menu-plugin.068")), null, 50, fixed(id, "rename-" + i)));
             buttons.add(button(Component.text(Messages.tr("luma-menu-plugin.018"), NamedTextColor.RED), null, 50,
                 fixed(id, "delete-" + i)));
         }
@@ -145,7 +147,7 @@ final class PacketDialogs {
                 view.canAdd() ? Messages.tr("luma-menu-plugin.063") : Messages.tr("luma-menu-plugin.062"));
         var common = new CommonDialogData(Component.text(Messages.tr("luma-menu-plugin.013")), null, true, false,
             DialogAction.CLOSE, List.of(new PlainMessageDialogBody(new PlainMessage(Component.text(note), 260))), List.of());
-        open(player, id, choices, new MultiActionDialog(common, buttons, cancel, 2));
+        open(player, id, choices, new MultiActionDialog(common, buttons, cancel, 3));
     }
 
     /**

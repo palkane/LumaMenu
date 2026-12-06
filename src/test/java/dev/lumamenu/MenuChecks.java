@@ -2658,6 +2658,36 @@ public final class MenuChecks {
         host.choose(MenuEngine.PresetAction.USE, 1);
         check(align.get(client.id).equals(other) && align.frame(client.id).equals(Calibration.Frame.of(330)),
             "switching back restores the other preset's mapping and frame");
+        host.choose(MenuEngine.PresetAction.RENAME, 0);
+        check(host.forms.getLast().inputs().getFirst().initial().equals("预设 1")
+            && host.forms.getLast().inputs().getFirst().maxLength() == CalibrationPresets.NAME_LIMIT,
+            "rename opens a native form holding the preset name");
+        int beforeRename = host.presetViews.size();
+        host.submit(Map.of("name", "  笔记本  "));
+        check(store.list(client.id).getFirst().name().equals("笔记本") && store.active(client.id) == 2
+            && align.get(client.id).equals(other) && host.presetViews.size() == beforeRename + 1
+            && host.presetViews.getLast().labels().getFirst().equals("笔记本 · 旧版定位"),
+            "renaming keeps the mapping and the preset in use, then shows the list with the new name");
+        var renamedList = host.presetChoices.getLast();
+        host.choose(MenuEngine.PresetAction.RENAME, 0);
+        host.cancelForm();
+        check(store.list(client.id).getFirst().name().equals("笔记本") && host.presetViews.size() == beforeRename + 2,
+            "cancelling the rename form changes nothing and returns to the list");
+        host.choose(MenuEngine.PresetAction.RENAME, 0);
+        host.submit(Map.of("name", "一二三四五六七八九十一二三"));
+        check(store.list(client.id).getFirst().name().equals("笔记本") && host.messages.getLast().contains("最多"),
+            "an over-long name is refused");
+        host.choose(MenuEngine.PresetAction.RENAME, 0);
+        store.rename(client.id, 1, "笔记本", "台式机");
+        host.submit(Map.of("name", "别的"));
+        check(store.list(client.id).getFirst().name().equals("台式机") && host.messages.getLast().contains("已不存在"),
+            "a rename form for a preset changed meanwhile does nothing");
+        host.choose(MenuEngine.PresetAction.RENAME, 0);
+        host.submit(Map.of("name", " "));
+        check(store.list(client.id).getFirst().name().equals("预设 1"), "a blank name restores the default");
+        renamedList.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.USE, 0));
+        check(store.active(client.id) == 2 && host.messages.getLast().contains("已不存在"),
+            "a list shown before a rename cannot apply the renamed preset");
         int views = host.presetViews.size();
         host.choose(MenuEngine.PresetAction.DELETE, 1);
         check(store.list(client.id).size() == 1 && store.active(client.id) == 1 && align.get(client.id).equals(MAPPING)
@@ -6213,9 +6243,9 @@ public final class MenuChecks {
         dialogs.presets(a, new MenuEngine.PresetView(List.of("one", "two"), true), chosen::add);
         var list = (com.github.retrooper.packetevents.protocol.dialog.MultiActionDialog)
             ((MenuDialogPacket) sent.getLast()).getDialog();
-        check(list.getActions().size() == 5, "two presets with use/delete plus add");
+        check(list.getActions().size() == 7 && list.getColumns() == 3, "two presets with use/rename/delete plus add");
         String delete = ((com.github.retrooper.packetevents.protocol.chat.clickevent.CustomClickEvent)
-            ((com.github.retrooper.packetevents.protocol.dialog.action.StaticAction) list.getActions().get(3).getAction())
+            ((com.github.retrooper.packetevents.protocol.dialog.action.StaticAction) list.getActions().get(5).getAction())
                 .getClickEvent()).getId().getKey();
         check(dialogs.click(a, delete, null) && chosen.equals(List.of(new MenuEngine.PresetChoice(MenuEngine.PresetAction.DELETE, 1))),
             "preset buttons carry their action and index: " + chosen);

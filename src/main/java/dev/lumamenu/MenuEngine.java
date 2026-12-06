@@ -99,13 +99,13 @@ final class MenuEngine implements LumaMenuApi {
         default void form(Player player, FormView form, Consumer<Map<String, String>> submitted, Runnable cancelled) {
             throw new IllegalStateException(Messages.tr("menu-engine.044"));
         }
-        /**
-         * Native list of the player's calibration presets: one button per label (index into the labels) with a delete
-         * button beside it, then "new preset" when {@code canAdd}; close and Esc cancel. {@code chosen} runs once, on
-         * the server thread.
-         */
         /** Clicks per calibration corner: 2, 3 or 4 ({@code calibration-clicks}). */
         default int calibrationClicks() { return Calibration.DEFAULT_CLICKS; }
+        /**
+         * Native list of the player's calibration presets: one button per label (index into the labels) with rename
+         * and delete buttons beside it, then "new preset" when {@code canAdd}; close and Esc cancel. {@code chosen}
+         * runs once, on the server thread.
+         */
         default void presets(Player player, PresetView view, Consumer<PresetChoice> chosen) {
             throw new IllegalStateException(Messages.tr("menu-engine.043"));
         }
@@ -116,7 +116,7 @@ final class MenuEngine implements LumaMenuApi {
         boolean footer() { return this != CORNER; }
     }
     record PresetView(List<String> labels, boolean canAdd) {}
-    enum PresetAction { USE, DELETE, ADD, CANCEL }
+    enum PresetAction { USE, RENAME, DELETE, ADD, CANCEL }
     record PresetChoice(PresetAction action, int index) {}
     /** A form as shown: texts already expanded. */
     record FormView(String title, String submit, String cancel, List<Input> inputs) {}
@@ -634,13 +634,14 @@ final class MenuEngine implements LumaMenuApi {
                 if (store.free(id) == 0) { host.message(player, Messages.tr("menu-engine.032", CalibrationPresets.MAX)); showPresets(player, after); }
                 else measure(player, after);
             }
-            case USE, DELETE -> {
+            case USE, RENAME, DELETE -> {
                 if (choice.index() < 0 || choice.index() >= shown.size()) return;
                 var picked = shown.get(choice.index());
                 // The list may have changed meanwhile (another server or Dialog): act only on that same stored preset.
                 var stored = store.list(id).stream()
                     .filter(p -> p.slot() == picked.slot() && p.name().equals(picked.name())).findFirst().orElse(null);
                 if (stored == null) { host.message(player, Messages.tr("menu-engine.031")); showPresets(player, after); return; }
+                if (choice.action() == PresetAction.RENAME) { rename(player, after, stored); return; }
                 try {
                     if (choice.action() == PresetAction.USE) {
                         if (stored.frame().pad() != host.dialogPad(id)) {
@@ -663,6 +664,27 @@ final class MenuEngine implements LumaMenuApi {
                 showPresets(player, after);
             }
         }
+    }
+    /**
+     * A native form with the preset's name; saving renames it (blank restores the default name), cancel or Esc and
+     * every outcome return to the preset list.
+     */
+    private void rename(Player player, String after, CalibrationPresets.Preset preset) {
+        int limit = CalibrationPresets.NAME_LIMIT;
+        var form = new FormView(Messages.tr("menu-engine.050", preset.name()), Messages.tr("menu-engine.051"),
+            Messages.tr("menu-engine.052"), List.of(new Input("name", Messages.tr("menu-engine.053", limit),
+                cut(preset.name(), limit), limit)));
+        host.form(player, form, answers -> guarded(player, () -> {
+            if (!player.isOnline()) return;
+            try {
+                String name = calibration.presets().rename(player.getUniqueId(), preset.slot(), preset.name(),
+                    answers.getOrDefault("name", ""));
+                host.message(player, name == null ? Messages.tr("menu-engine.031") : Messages.tr("menu-engine.054", name));
+            } catch (IllegalArgumentException invalid) {
+                host.message(player, invalid.getMessage());
+            } catch (IOException error) { throw new IllegalStateException(Messages.tr("menu-engine.028"), error); }
+            showPresets(player, after);
+        }), () -> guarded(player, () -> { if (player.isOnline()) showPresets(player, after); }));
     }
     /** Makes the preset the calibration in use; its profile is built in the background. */
     private void use(Player player, CalibrationPresets.Preset preset) throws IOException {
