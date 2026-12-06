@@ -1308,9 +1308,9 @@ public final class MenuChecks {
                         var cell = crossCell(attempt, hit);
                         if (i == 0 && fov == 90 && clicks == 3) {
                             int rows = attempt.rows();
-                            var event = ClickEvent.custom(Key.key("lumamenu:cell"), null);
-                            var range = ClickEvent.custom(Key.key("lumamenu:range"), null);
-                            var exit = ClickEvent.custom(Key.key("lumamenu:exit"), null);
+                            var event = ClickEvent.custom(Key.key("lumamenu:cell"), net.kyori.adventure.nbt.api.BinaryTagHolder.binaryTagHolder("{}"));
+                            var range = ClickEvent.custom(Key.key("lumamenu:range"), net.kyori.adventure.nbt.api.BinaryTagHolder.binaryTagHolder("{}"));
+                            var exit = ClickEvent.custom(Key.key("lumamenu:exit"), net.kyori.adventure.nbt.api.BinaryTagHolder.binaryTagHolder("{}"));
                             var body = HitSurface.body(List.of(new HitSurface.Hit(cell, event, null)),
                                 exit, true, rows, range, attempt.rangeLabel());
                             var fixture = new JsonObject();

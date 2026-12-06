@@ -1267,6 +1267,10 @@ final class Layouts {
                     if (content.isEmpty()) throw new IllegalArgumentException(Messages.tr("layouts.035", id));
                     if (themedButton) {
                         Themed t = new Themed(id, x, y, z, width, height, size, theme, visuals);
+                        if (skin(t, catalog, "button", tone, width, height, scale)) {
+                            t.label(content, color, colorTemplate, icon(id, node, catalog, x, y, z, width, size, visuals));
+                            break;
+                        }
                         switch (tone) {
                             case "primary" -> {
                                 t.plane("/fill", 0, 0, width, height, "accent");
@@ -1347,24 +1351,28 @@ final class Layouts {
                 }
                 case "card" -> {
                     Themed t = new Themed(id, x, y, z, width, height, size, theme, visuals);
-                    visuals.add(tinted.apply(visual(id + "/fill", "plane", x, y, z, width, height, size,
-                        color, "", "", "", 0, 0, 0, 1, 1, 1)));
-                    t.border("/edge", width, height, "card-border");
-                    if (theme.has("card-light")) {
-                        t.plane("/light-bottom", .5, height / 2 - .5, width - 1, 1, "card-light");
-                        t.plane("/light-right", width / 2 - .5, .5, 1, height - 1, "card-light");
+                    if (!colorTemplate.isEmpty() || !skin(t, catalog, "card", "", width, height, scale)) {
+                        visuals.add(tinted.apply(visual(id + "/fill", "plane", x, y, z, width, height, size,
+                            color, "", "", "", 0, 0, 0, 1, 1, 1)));
+                        t.border("/edge", width, height, "card-border");
+                        if (theme.has("card-light")) {
+                            t.plane("/light-bottom", .5, height / 2 - .5, width - 1, 1, "card-light");
+                            t.plane("/light-right", width / 2 - .5, .5, 1, height - 1, "card-light");
+                        }
+                        if (theme.has("card-stripe")) t.plane("/stripe", -width / 2 + 1, 0, 2, height, "card-stripe");
                     }
-                    if (theme.has("card-stripe")) t.plane("/stripe", -width / 2 + 1, 0, 2, height, "card-stripe");
                 }
                 case "tab" -> {
                     if (content.isEmpty()) throw new IllegalArgumentException(Messages.tr("layouts.032", id));
                     Themed t = new Themed(id, x, y, z, width, height, size, theme, visuals);
-                    if (selected) {
-                        t.plane("/fill", 0, 0, width, height, "accent");
-                        t.plane("/shade", 0, height / 2 - .5, width, 1, "accent-dark");
-                    } else {
-                        t.plane("/fill", 0, 0, width, height, "button");
-                        t.border("/edge", width, height, "button-border");
+                    if (!skin(t, catalog, "tab", selected ? "selected" : "normal", width, height, scale)) {
+                        if (selected) {
+                            t.plane("/fill", 0, 0, width, height, "accent");
+                            t.plane("/shade", 0, height / 2 - .5, width, 1, "accent-dark");
+                        } else {
+                            t.plane("/fill", 0, 0, width, height, "button");
+                            t.border("/edge", width, height, "button-border");
+                        }
                     }
                     t.label(content, color, colorTemplate, icon(id, node, catalog, x, y, z, width, size, visuals));
                 }
@@ -1574,6 +1582,27 @@ final class Layouts {
             }
             visuals.add(colorTemplate.isEmpty() ? label : label.colored(colorTemplate));
         }
+    }
+
+    /** Draws images/theme/&lt;theme&gt;/&lt;kind&gt;-&lt;w&gt;x&lt;h&gt;[-&lt;tone&gt;].png as one glyph; false when the theme has no such skin. */
+    private static boolean skin(Themed t, ImageCatalog catalog, String kind, String tone, double width, double height,
+                                double scale) {
+        String name = "theme/" + t.theme.name() + "/" + kind + "-" + units(width / scale) + "x" + units(height / scale)
+            + (tone.isEmpty() ? "" : "-" + tone) + ".png";
+        ImageCatalog.Image image = catalog.find(name);
+        if (image == null) return false;
+        CraftEngineImages.Glyph glyph = ImageCatalog.glyph(image);
+        box(t.x, t.y, width, height);
+        t.visuals.add(new Visual(t.id + "/skin", "glyph", t.x, t.y, t.z + t.layer, width, height, t.size, 0xFFFFFF,
+            glyph.character(), "", image.reference(), 0, 0, 0, 1, 1, 1, List.of(), null, glyph));
+        t.layer += .0001;
+        return true;
+    }
+
+    /** A layout-unit length as it appears in skin file names: 56, 59.5. */
+    private static String units(double value) {
+        if (Math.abs(value - Math.rint(value)) < 1e-6) return Long.toString(Math.round(value));
+        return new java.math.BigDecimal(value).stripTrailingZeros().toPlainString();
     }
 
     /** Records a variable position; positions under turn/stretch are not plain shifts, so they fail at reload. */
