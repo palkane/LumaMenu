@@ -1755,8 +1755,13 @@ final class MenuEngine implements LumaMenuApi {
             return state;
         }
         @Override public void open(String target) {
+            open(target, Map.of());
+        }
+        @Override public void open(String target, Map<String, String> next) {
             check();
+            Map<String, String> checked = checkedValues(next);
             MenuEngine.this.page(player, layoutPage(target));
+            values.putAll(checked);
             if (Objects.equals(page, target)) { present(this, false); return; }
             history.push(page);
             page = target;

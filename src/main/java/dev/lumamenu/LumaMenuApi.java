@@ -79,6 +79,11 @@ public interface LumaMenuApi {
         String page();
         boolean active();
         void open(String page);
+        /**
+         * Switches to {@code page} with {@code values} already applied, in one presentation. Calling {@link #update}
+         * and then {@link #open(String)} shows the old page with the new values first, which flashes on the client.
+         */
+        void open(String page, Map<String, String> values);
         boolean back();
         void update(Map<String, String> values);
         /**

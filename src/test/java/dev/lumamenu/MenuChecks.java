@@ -1535,6 +1535,13 @@ public final class MenuChecks {
         handle.update(Map.of("status", "after click"));
         check(host.corners.size() == dialogs + 1 && !engine.stamp(client.id).sameDialog(beforeTyping),
             "once its token is taken the menu gets a fresh Dialog with a new nonce");
+        rejects(() -> handle.open("detail", Map.of("bad", "a\rb")), "open with bad values is rejected");
+        check(handle.page().equals("demo"), "rejected open with values keeps the page");
+        int switchDialogs = host.corners.size();
+        handle.open("detail", Map.of("status", "switched"));
+        check(handle.page().equals("detail") && host.corners.size() == switchDialogs + 1,
+            "open with values switches the page with a single Dialog");
+        check(handle.back() && handle.page().equals("demo"), "back after open with values returns to the first page");
         rejects(() -> engine.reload(layouts), "bad YAML rejects reload");
         check(handle.active() && Arrays.equals(before, Files.readAllBytes(dir.resolve("cache.json.gz"))),
             "failed reload retains live menu and previous disk cache");

@@ -38,6 +38,7 @@ LumaMenuApi.Handle handle = menus.open(this, player, "shop",
 | --- | --- |
 | `update(values)` | 新的 external 值，只发送变化部分 |
 | `open(page)` / `back()` | 会话内换页 |
+| `open(page, values)` | 换页并同时换 external 值，只画一次（先 `update` 再 `open` 会先用新值画旧页，造成闪烁） |
 | `openForm(form, submitted)` | 显示布局里的 `forms.<form>`；`submitted` 收到全部字段，之后回到菜单 |
 | `suspend()` / `resume()` | 不关闭菜单而显示你自己的 Dialog，之后恢复 |
 | `close()` / `active()` / `id()` / `player()` / `page()` | |

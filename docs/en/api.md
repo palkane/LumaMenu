@@ -38,6 +38,7 @@ LumaMenuApi.Handle handle = menus.open(this, player, "shop",
 | --- | --- |
 | `update(values)` | New external values; only changed parts are sent |
 | `open(page)` / `back()` | Change page within the session |
+| `open(page, values)` | Change page with new external values in one redraw (calling `update` then `open` draws the old page with the new values first, which flickers) |
 | `openForm(form, submitted)` | Show `forms.<form>` of the layout; `submitted` gets all fields, then the menu returns |
 | `suspend()` / `resume()` | Show your own Dialog without closing the menu, then bring it back |
 | `close()` / `active()` / `id()` / `player()` / `page()` | |
