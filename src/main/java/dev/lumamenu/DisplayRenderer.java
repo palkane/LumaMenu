@@ -57,8 +57,11 @@ final class DisplayRenderer {
     static final byte NONE_CONTEXT = 0, GUI_CONTEXT = 6;
     private static final AtomicInteger IDS = new AtomicInteger(-2_000_000), SERIALS = new AtomicInteger();
     private final BiConsumer<Player, PacketWrapper<?>> sender;
-    private BiConsumer<Player, int[]> selfMount = (player, menu) -> send(player,
-        new WrapperPlayServerSetPassengers(player.getEntityId(), compose(realPassengers(player), menu)));
+    private BiConsumer<Player, int[]> selfMount = (player, menu) -> {
+        for (var packet : mounts(player.getEntityId(), standIn(player.getUniqueId()), realPassengers(player), menu))
+            send(player, packet);
+    };
+    /** Wires how the viewer's own riders are mounted: on them with {@code menu} appended, or on their stand-in ({@link #mounts}). */
     void selfMount(BiConsumer<Player, int[]> wire) { selfMount = wire; }
     /** Standing 26.3 Avatar: passenger attachment at height 1.8, eye at 1.62 (both scale with the SCALE attribute). */
     static final double RIDER_ABOVE_EYE = (double) 1.8f - (double) 1.62f;
@@ -84,6 +87,11 @@ final class DisplayRenderer {
     /** Netty-visible: the client's own SET_PASSENGERS must keep these displays mounted on the viewer. */
     private final Map<UUID, Riding> riding = new ConcurrentHashMap<>();
     record Riding(int vehicle, int[] passengers) {}
+    /**
+     * Netty-visible: the viewer's shown cinematic stand-in. The viewer's own riders (a backpack, a name tag) ride it
+     * meanwhile, so they stand where it stands; the menu's riders stay on the viewer.
+     */
+    private final Map<UUID, Integer> stands = new ConcurrentHashMap<>();
 
     /**
      * Every layout-to-camera calculation in this record happens at reload/calibration, never open. {@code icon}: for a
@@ -536,12 +544,18 @@ final class DisplayRenderer {
         var config = shot.config;
         if (!config.clearView() && !config.hideEntities()) return;
         shot.staged = true;
-        stage.frame(shot.player, new Scene(shot.world, shot.feet, shot.facing, reach(config, shot.body),
+        stage.frame(shot.player, new Scene(shot.world, shot.feet, shot.facing, reach(config, shot.body) + shot.lift,
             config.light(), config.clearView(), config.hideEntities(), config.set()));
     }
 
     /** The quarter turn nearest {@code yaw}: a set's camera faces square to its walls. */
     static float square(float yaw) { return Math.round(yaw / 90f) * 90f; }
+
+    /**
+     * How far a set raises the stand-in above feet at {@code feetY}: a set's floor takes the block under the feet
+     * ({@link CinematicStage#build}), so on a slab, carpet or path the stand-in would stand inside it.
+     */
+    static double standLift(double feetY) { return Math.max(0, CinematicStage.floorY(feetY) + 1 - feetY); }
 
     /** Blocks kept clear past the farthest camera eye or subject point: the camera never stands at a block's face. */
     static final double CLEAR_MARGIN = 1;
@@ -863,6 +877,19 @@ final class DisplayRenderer {
         return active != null && active.vehicle == vehicle ? active.passengers : NO_RIDERS;
     }
 
+    /** The viewer's cinematic stand-in entity id while it is shown, 0 otherwise. */
+    int standIn(UUID viewer) { return stands.getOrDefault(viewer, 0); }
+
+    /**
+     * The passenger packets for the viewer's own riders {@code external} and the menu's {@code menu}: all on the
+     * viewer, or with a stand-in shown ({@code stand} not 0) the external ones on it and only the menu's on the viewer.
+     */
+    static List<WrapperPlayServerSetPassengers> mounts(int viewer, int stand, int[] external, int[] menu) {
+        if (stand == 0) return List.of(new WrapperPlayServerSetPassengers(viewer, compose(external, menu)));
+        int[] own = Arrays.stream(external).filter(id -> Arrays.stream(menu).noneMatch(m -> m == id)).toArray();
+        return List.of(new WrapperPlayServerSetPassengers(stand, own), new WrapperPlayServerSetPassengers(viewer, menu.clone()));
+    }
+
     static int[] realPassengers(Player player) {
         List<Entity> passengers = player.getPassengers();
         return passengers == null ? new int[0] : passengers.stream().mapToInt(Entity::getEntityId).toArray();
@@ -1129,6 +1156,7 @@ final class DisplayRenderer {
         boolean ends = shot != null && shot.owner == view;
         if (ends && shot.task != null) shot.task.cancel();
         if (ends) unstage(shot);
+        if (ends) standDown(shot);
         if (!view.player.isOnline()) return;
         send(view.player, new WrapperPlayServerDestroyEntities(view.all()));
         if (view.overlay) send(view.player, ClientMods.end(view.serial));
@@ -1377,9 +1405,9 @@ final class DisplayRenderer {
         var eye = player.getEyeLocation();
         // A set's camera is square to it, and the viewer's own body was turned the same way while the view was black.
         shot.standYaw = shot.turned ? shot.facing : player.getBodyYaw();
-        shot.standEye = new double[]{eye.getX(), eye.getY(), eye.getZ()};
+        shot.standEye = new double[]{eye.getX(), eye.getY() + shot.lift, eye.getZ()};
         send(player, new WrapperPlayServerSpawnEntity(shot.stand, shot.standId, EntityTypes.MANNEQUIN,
-            new Location(feet.getX(), feet.getY(), feet.getZ(), shot.standYaw, eye.getPitch()),
+            new Location(feet.getX(), feet.getY() + shot.lift, feet.getZ(), shot.standYaw, eye.getPitch()),
             eye.getYaw(), 0, new Vector3d(0, 0, 0)));
         List<EntityData<?>> data = new ArrayList<>(List.of(
             new EntityData<>(5, EntityDataTypes.BOOLEAN, true),
@@ -1391,6 +1419,15 @@ final class DisplayRenderer {
         send(player, new WrapperPlayServerEntityMetadata(shot.stand, data));
         send(player, new WrapperPlayServerEntityHeadLook(shot.stand, eye.getYaw()));
         dress(shot);
+        stands.put(player.getUniqueId(), shot.stand);
+        selfMount.accept(player, menuRiders(player.getUniqueId(), player.getEntityId()));
+    }
+
+    /** The stand-in is gone (or going): the viewer's own riders go back onto the viewer. */
+    private void standDown(Shot shot) {
+        Player player = shot.player;
+        if (!stands.remove(player.getUniqueId(), shot.stand) || !player.isOnline()) return;
+        selfMount.accept(player, menuRiders(player.getUniqueId(), player.getEntityId()));
     }
 
     /** The stand-in wears the player's equipment, as changed by {@link #dresser}; every slot is sent so a redress also clears. */
@@ -1708,6 +1745,7 @@ final class DisplayRenderer {
         if (shot.standing && Shot.move(t) > .75) {
             shot.standing = false;
             send(shot.player, new WrapperPlayServerDestroyEntities(shot.stand));
+            standDown(shot);
         }
         // The veil, still clear, moves to the pitch the camera lands at; moving it while it fades would sweep it.
         if (shot.back == ticks + 1 && shot.config.fade() > 0) {
@@ -1732,6 +1770,7 @@ final class DisplayRenderer {
         if (scene != null && scene.anim != null) scene.anim.cancel();
         try {
             unstage(shot);
+            standDown(shot);
             if (shot.player.isOnline()) {
                 send(shot.player, new WrapperPlayServerCamera(shot.player.getEntityId()));
                 int[] leftovers = shot.leftovers == null ? new int[0] : shot.leftovers;
@@ -1779,6 +1818,8 @@ final class DisplayRenderer {
         Layouts.Framing framing, glideFrom, queued;
         /** The viewer's feet when the shot began: where the stand-in stands. */
         final double[] feet;
+        /** How far the stand-in and every framing stand above the feet: onto the floor of a set ({@link #standLift}). */
+        final double lift;
         int glide, glideTicks;
         boolean gliding, staged;
         View owner;
@@ -1803,6 +1844,7 @@ final class DisplayRenderer {
             var eye = player.getEyeLocation();
             var at = player.getLocation();
             feet = new double[]{at.getX(), at.getY(), at.getZ()};
+            lift = config.set() == null ? 0 : standLift(feet[1]);
             start = new Pose(eye.getX(), eye.getY() - camBody.eye, eye.getZ(), eye.getYaw(), eye.getPitch());
             facing = config.set() == null ? start.yaw : square(start.yaw);
             bodyYaw = player.getBodyYaw();
@@ -1812,7 +1854,7 @@ final class DisplayRenderer {
 
         /**
          * The camera pose for {@code f}: ahead of the opening eye turned {@code orbit} degrees round it, facing it, at
-         * the page's pitch. The yaw is not wrapped, so a glide and the return flight know which way round it went.
+         * the page's pitch, raised by {@link #lift}. The yaw is not wrapped, so a glide and the return flight know which way round it went.
          */
         Pose aim(Layouts.Framing f) {
             float facing = (float) (this.facing + f.orbit());
@@ -1820,7 +1862,7 @@ final class DisplayRenderer {
             double fx = -Math.sin(yaw), fz = Math.cos(yaw);
             // Facing back, the camera's right is the player's left.
             double rx = Math.cos(yaw), rz = Math.sin(yaw);
-            return new Pose(start.x + fx * f.distance() + rx * f.side(), start.y + f.height(),
+            return new Pose(start.x + fx * f.distance() + rx * f.side(), start.y + lift + f.height(),
                 start.z + fz * f.distance() + rz * f.side(), facing + 180,
                 (float) Math.max(-90, Math.min(90, config.pitch())));
         }

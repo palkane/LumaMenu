@@ -4792,6 +4792,21 @@ public final class MenuChecks {
             check(Math.abs(DisplayRenderer.square(yaw) - yaw) <= 45 && DisplayRenderer.square(yaw) % 90 == 0,
                 "a set's camera faces the quarter turn nearest yaw " + yaw);
         check(DisplayRenderer.VEIL_DEPTH > .05 && DisplayRenderer.VEIL_DEPTH < .5, "the veil stands past the near plane, before the set");
+        // A set's floor takes the block the feet stand on or in; the stand-in stands on top of it.
+        double[][] lifts = {{65, 0}, {64.5, .5}, {64.0625, .9375}, {64.9375, .0625}, {65.5, .5}, {-0.5, .5}, {65.0000001, 0}};
+        for (double[] lift : lifts) {
+            near(DisplayRenderer.standLift(lift[0]), lift[1], "a set lifts the stand-in at feet " + lift[0]);
+            near(lift[0] + DisplayRenderer.standLift(lift[0]), CinematicStage.floorY(lift[0]) + 1,
+                "the lifted stand-in stands on the set's floor at feet " + lift[0]);
+        }
+        int[] external = {71, -93}, riders = {-5, -6};
+        var unstood = DisplayRenderer.mounts(4321, 0, external, riders);
+        check(unstood.size() == 1 && unstood.getFirst().getEntityId() == 4321
+            && Arrays.equals(unstood.getFirst().getPassengers(), new int[]{71, -93, -5, -6}), "without a stand-in every rider rides the viewer");
+        var stood = DisplayRenderer.mounts(4321, -77, new int[]{71, -5, -93}, riders);
+        check(stood.size() == 2 && stood.get(0).getEntityId() == -77 && Arrays.equals(stood.get(0).getPassengers(), external)
+            && stood.get(1).getEntityId() == 4321 && Arrays.equals(stood.get(1).getPassengers(), riders),
+            "with a stand-in the viewer's own riders ride it and the menu's stay on the viewer");
 
         // Timelines: channels over a page.
         var fx = Timelines.parse("fx", yamlOf("""

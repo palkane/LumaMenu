@@ -39,7 +39,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * for the viewer alone, so the camera sees no wall from any framing and no hole left by another; the client relights
  * the space itself. Block updates the server sends for those positions meanwhile stay staged, and the real blocks come
  * back when the camera is home. {@code set}: a structure file ({@code sets/<name>.nbt}) built in that space for the
- * viewer alone, its bottom layer on the block they stand on and its middle column at their feet, turned whole quarter
+ * viewer alone, its bottom layer on the block they stand on (or in: a slab, a carpet; the stand-in is raised onto it)
+ * and its middle column at their feet, turned whole quarter
  * turns so its north side lies the way they faced; its air is the space's air or light.
  * {@code hide-entities}: every other entity (players, mobs, armor stands, item frames, displays and the furniture built
  * on them) but the viewer's vehicles and riders is untracked for the viewer, so nothing of the world stands in the
@@ -117,7 +118,7 @@ final class CinematicStage implements DisplayRenderer.Stage, Listener {
     /** The set's blocks over {@code wanted}: its air shows {@code space}, the rest itself, turned to the scene's yaw. */
     static void build(Map<Long, BlockData> wanted, List<Piece> pieces, DisplayRenderer.Scene scene, BlockData space) {
         double[] feet = scene.feet();
-        int fx = floor(feet[0]), fz = floor(feet[2]), floorY = floor(feet[1] - 1e-3);
+        int fx = floor(feet[0]), fz = floor(feet[2]), floorY = floorY(feet[1]);
         World world = scene.world();
         StructureRotation turn = turn(scene.yaw());
         for (Piece piece : pieces) {
@@ -216,7 +217,7 @@ final class CinematicStage implements DisplayRenderer.Stage, Listener {
         double[] feet = scene.feet();
         double reach = scene.reach();
         boolean all = scene.light() > 0;
-        int bottom = Math.max(world.getMinHeight(), floor(feet[1] - 1e-3) + 1);
+        int bottom = Math.max(world.getMinHeight(), floorY(feet[1]) + 1);
         int top = Math.min(world.getMaxHeight() - 1, floor(feet[1] + reach));
         Set<Long> found = new HashSet<>();
         for (int x = floor(feet[0] - reach); x <= floor(feet[0] + reach); x++)
@@ -292,6 +293,9 @@ final class CinematicStage implements DisplayRenderer.Stage, Listener {
     }
 
     private static int floor(double value) { return (int) Math.floor(value); }
+
+    /** The block feet at {@code feetY} stand on or in: a set's bottom layer, the cleared space starts above it. */
+    static int floorY(double feetY) { return floor(feetY - 1e-3); }
 
     /** Packed like vanilla's BlockPos: 26 bits x, 26 bits z, 12 bits y. */
     static long key(int x, int y, int z) {

@@ -705,10 +705,13 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
             if (user == null) return;
             int vehicle = player.getEntityId();
+            int stand = renderer.standIn(player.getUniqueId());
             int[] fallback = DisplayRenderer.realPassengers(player);
             // Resolve against earlier writes on this connection. Our own write must not become the external baseline.
-            ChannelHelper.runInEventLoop(user.getChannel(), () -> user.sendPacketSilently(
-                new WrapperPlayServerSetPassengers(vehicle, mirror.mount(user, fallback, menu))));
+            ChannelHelper.runInEventLoop(user.getChannel(), () -> {
+                for (var packet : DisplayRenderer.mounts(vehicle, stand, mirror.mount(user, fallback, new int[0]), menu))
+                    user.sendPacketSilently(packet);
+            });
         });
         riderGuard = new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
             @Override public void onUserDisconnect(UserDisconnectEvent event) { mirror.forget(event.getUser()); }
@@ -734,6 +737,14 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                 }
                 int[] menu = renderer.menuRiders(user.getUUID(), vehicle);
                 int[] merged = mirror.replace(user, list, menu);
+                int stand = renderer.standIn(user.getUUID());
+                if (stand != 0) {
+                    // The viewer's own riders ride the stand-in meanwhile; the menu's stay on the viewer untouched.
+                    packet.setEntityId(stand);
+                    packet.setPassengers(mirror.mount(user, list, new int[0]));
+                    event.markForReEncode(true);
+                    return;
+                }
                 if (merged == null) return;
                 packet.setPassengers(merged);
                 event.markForReEncode(true);
