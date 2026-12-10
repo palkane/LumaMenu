@@ -1542,7 +1542,13 @@ public final class MenuChecks {
         check(handle.page().equals("detail") && host.corners.size() == switchDialogs + 1,
             "open with values switches the page with a single Dialog");
         check(handle.back() && handle.page().equals("demo"), "back after open with values returns to the first page");
+        var pagesBefore = engine.pages();
+        check(engine.pages() == pagesBefore && pagesBefore.contains("demo"), "pages() is one shared set per compiled state");
+        boolean pagesWritable;
+        try { pagesBefore.add("x"); pagesWritable = true; } catch (UnsupportedOperationException expected) { pagesWritable = false; }
+        check(!pagesWritable, "pages() is read-only");
         rejects(() -> engine.reload(layouts), "bad YAML rejects reload");
+        check(engine.pages() == pagesBefore, "failed reload keeps the page set");
         check(handle.active() && Arrays.equals(before, Files.readAllBytes(dir.resolve("cache.json.gz"))),
             "failed reload retains live menu and previous disk cache");
         var oldStamp = engine.stamp(client.id);
@@ -1559,6 +1565,9 @@ public final class MenuChecks {
         engine.reload(layouts);
         check(!next.active() && engine.activeCount() == 0 && cache.read().pages().keySet().equals(Layouts.load(layouts).keySet()),
             "successful reload persists new cache before invalidating old sessions");
+        check(engine.pages() != pagesBefore && engine.pages().equals(Layouts.load(layouts).keySet().stream()
+                .filter(id -> !id.contains(Themes.VARIANT)).collect(java.util.stream.Collectors.toSet())),
+            "successful reload replaces the page set");
 
         var damaged = engine.open(owner.plugin, client.player, "demo", Map.of(), callbacks::add, closed::add);
         var damageListener = damageListener(engine, owner.plugin);

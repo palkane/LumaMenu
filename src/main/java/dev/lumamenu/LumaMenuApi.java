@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 
 /** Obtain through Bukkit's ServicesManager. All calls and callbacks run on the server thread. */
 public interface LumaMenuApi {
+    /** Loaded page ids, read-only; the same set until the next reload, so it is cheap to call every tick. */
     Set<String> pages();
     /** Current menu page of the player, or null when no menu (or only the calibration) is open. */
     String page(Player player);

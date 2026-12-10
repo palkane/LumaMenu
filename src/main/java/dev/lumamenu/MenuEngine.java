@@ -171,6 +171,8 @@ final class MenuEngine implements LumaMenuApi {
     /** Players with the client mod: no calibration, enhanced displays drawn in the mod's GUI pass. */
     private final ClientMods clients;
     private MenuCache.State compiled;
+    /** {@link #pages()} for {@link #compiled}: built once per compiled state, callers poll it every tick. */
+    private Set<String> pageIds;
     private final Map<UUID, Session> sessions = new HashMap<>();
     /** {@link #afterClose} calls waiting for the player's closed menu to leave the screen. */
     private final Map<UUID, List<Runnable>> leaving = new HashMap<>();
@@ -208,6 +210,7 @@ final class MenuEngine implements LumaMenuApi {
         this.calibration = calibration;
         this.cache = cache;
         this.compiled = compiled;
+        this.pageIds = pageIds(compiled);
         this.preferences = preferences;
         this.clients = clients;
         this.profiles = new PlayerProfiles(compiled.pages(), compiled.rotationHitStep(), PROFILE_REST_MILLIS,
@@ -343,8 +346,12 @@ final class MenuEngine implements LumaMenuApi {
     /** Layout pages; theme copies ({@code id~theme}) are internal. */
     @Override public Set<String> pages() {
         host.requireMain();
-        return compiled.pages().keySet().stream().filter(id -> !id.contains(Themes.VARIANT))
-            .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        return pageIds;
+    }
+    private static Set<String> pageIds(MenuCache.State state) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String id : state.pages().keySet()) if (!id.contains(Themes.VARIANT)) ids.add(id);
+        return java.util.Collections.unmodifiableSet(ids);
     }
     @Override public boolean openPage(Player player, String page) {
         host.requireMain();
@@ -805,6 +812,7 @@ final class MenuEngine implements LumaMenuApi {
         closeAll(Reason.RELOAD);
         timelines = next.timelines();
         compiled = next.state();
+        pageIds = pageIds(compiled);
         profiles.pages(compiled.pages(), compiled.rotationHitStep());
         hiddenHits.clear();
         placements.clear();
