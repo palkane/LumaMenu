@@ -213,11 +213,10 @@ final class MenuEngine implements LumaMenuApi {
         this.pageIds = pageIds(compiled);
         this.preferences = preferences;
         this.clients = clients;
-        this.profiles = new PlayerProfiles(compiled.pages(), compiled.rotationHitStep(), PROFILE_REST_MILLIS,
-            message -> plugin.getLogger().warning(message));
+        this.profiles = new PlayerProfiles(compiled.rotationHitStep(), PROFILE_ENTRIES);
     }
-    /** The background profile builder rests after this much work, as long as it worked (at most half a core). */
-    static final long PROFILE_REST_MILLIS = 2;
+    /** Most recently shown pages one calibration mapping keeps built (see {@link PlayerProfiles}). */
+    static final int PROFILE_ENTRIES = 64;
     /** Online players' displays and hit outlines; memory only, see {@link PlayerProfiles}. */
     private final PlayerProfiles profiles;
 
@@ -267,7 +266,7 @@ final class MenuEngine implements LumaMenuApi {
         if (!themes.names().contains(name)) throw new IllegalArgumentException(Messages.tr("menu-engine.042", name));
         String before = shownTheme(player);
         themeChoices.save(player.getUniqueId(), name);
-        warm(player);
+        profile(player);
         Session session = sessions.get(player.getUniqueId());
         if (session == null || session.attempt != null || session.suspended || before.equals(shownTheme(player))) return;
         try { present(session, true); }
@@ -336,7 +335,7 @@ final class MenuEngine implements LumaMenuApi {
             profiles.get(player.getUniqueId(), mapping, page, drawn, page.lookDown());
         }
         preferences.save(player.getUniqueId(), mode);
-        warm(player);
+        profile(player);
         if (session == null || session.attempt != null || session.mode == drawn) return;
         session.mode = drawn;
         try { present(session, true); }
@@ -423,24 +422,16 @@ final class MenuEngine implements LumaMenuApi {
     int profileMappings() { host.requireMain(); return profiles.mappings(); }
     int profileEntries() { host.requireMain(); return profiles.entries(); }
     /**
-     * Builds what a calibrated player can be shown in the background: their render mode and the pages of their theme
-     * (join, reload, new calibration or preset, client mod report, mode or theme change). Without a mapping the
-     * player's profile is released.
+     * Points the player's profile at their current mapping (join, new calibration or preset, client mod report, mode
+     * or theme change), so a mapping nobody draws with any more is released at once; without a mapping the profile
+     * is released. Entries are built when pages are shown, not here.
      */
-    void warm(Player player) {
+    void profile(Player player) {
         host.requireMain();
         UUID id = player.getUniqueId();
         Calibration.Mapping mapping = mapping(id);
-        if (mapping == null) { profiles.forget(id); return; }
-        RenderMode mode = mode(id);
-        List<PlayerProfiles.Key> wanted = new ArrayList<>();
-        for (Layouts.Page page : compiled.pages().values()) {
-            if (page.id().contains(Themes.VARIANT)) continue;
-            Layouts.Page shown = compiled.pages().get(shown(id, page.id()));
-            // As the page asks: a host that keeps the view level gets the plain entry built when it is shown.
-            wanted.add(PlayerProfiles.key(shown, mode, shown.lookDown()));
-        }
-        profiles.warm(id, mapping, wanted);
+        if (mapping == null) profiles.forget(id);
+        else profiles.use(id, mapping);
     }
     /**
      * A client mod report ({@link ClientMods#CLIENT}). A calibration in progress is no longer needed. An open menu
@@ -454,7 +445,7 @@ final class MenuEngine implements LumaMenuApi {
         UUID id = player.getUniqueId();
         ClientMods.Screen before = clients.update(id, message), after = clients.screen(id);
         if (Objects.equals(before, after)) return;
-        warm(player);
+        profile(player);
         Session session = sessions.get(id);
         if (session == null) return;
         if (session.attempt != null) {
@@ -475,8 +466,7 @@ final class MenuEngine implements LumaMenuApi {
         }
         catch (RuntimeException error) { close(player, Reason.ERROR, true); throw error; }
     }
-    boolean warmed(UUID player) { return profiles.warmed(player); }
-    /** Plugin disable: stop the builder and release every profile. */
+    /** Plugin disable: release every profile. */
     void shutdown() { profiles.close(); }
     int rotationHitStep() { host.requireMain(); return compiled.rotationHitStep(); }
     Stamp stamp(UUID player) { return stamps.get(player); }
@@ -664,7 +654,7 @@ final class MenuEngine implements LumaMenuApi {
                     boolean wasActive = store.active(id) == stored.slot();
                     store.remove(id, stored.slot());
                     var rest = store.list(id);
-                    if (wasActive && rest.isEmpty()) { calibration.remove(id); warm(player); }
+                    if (wasActive && rest.isEmpty()) { calibration.remove(id); profile(player); }
                     else if (wasActive) use(player, rest.getFirst());
                     host.message(player, Messages.tr("menu-engine.029", stored.name(), (wasActive && !rest.isEmpty() ? Messages.tr("menu-engine.047", rest.getFirst().name()) : Messages.tr("luma-menu-plugin.063")), (rest.isEmpty() ? Messages.tr("menu-engine.046") : "")));
                 } catch (IOException error) { throw new IllegalStateException(Messages.tr("menu-engine.028"), error); }
@@ -693,12 +683,12 @@ final class MenuEngine implements LumaMenuApi {
             showPresets(player, after);
         }), () -> guarded(player, () -> { if (player.isOnline()) showPresets(player, after); }));
     }
-    /** Makes the preset the calibration in use; its profile is built in the background. */
+    /** Makes the preset the calibration in use; pages are built for it as they are shown. */
     private void use(Player player, CalibrationPresets.Preset preset) throws IOException {
         UUID id = player.getUniqueId();
         calibration.presets().activate(id, preset.slot());
         calibration.save(id, preset.mapping(), preset.frame());
-        warm(player);
+        profile(player);
     }
     /** Starts a calibration that is saved as a new preset (or over the one in use when all slots are taken). */
     void measure(Player player) { measure(player, null, 0); }
@@ -805,7 +795,7 @@ final class MenuEngine implements LumaMenuApi {
         cache.save(next);
         return new Reload(nextThemes, next, nextTimelines);
     }
-    /** Takes a prepared reload over: open menus close and every profile is dropped (warm the players again). */
+    /** Takes a prepared reload over: open menus close and every profile is dropped (point the players at theirs again). */
     void apply(Reload next) {
         host.requireMain();
         themes = next.themes();
@@ -813,7 +803,7 @@ final class MenuEngine implements LumaMenuApi {
         timelines = next.timelines();
         compiled = next.state();
         pageIds = pageIds(compiled);
-        profiles.pages(compiled.pages(), compiled.rotationHitStep());
+        profiles.reset(compiled.rotationHitStep());
         hiddenHits.clear();
         placements.clear();
     }
@@ -1353,9 +1343,8 @@ final class MenuEngine implements LumaMenuApi {
                         name = CalibrationPresets.name(slot);
                         store.save(id, slot, name, mapping, settled.frame());
                         calibration.save(id, mapping, settled.frame());
-                        // Nothing is compiled here: the profile is built in the background, and a page opened
-                        // before that is built on the spot.
-                        warm(session.player);
+                        // Nothing is compiled here: each page is built for the new mapping when it is shown.
+                        profile(session.player);
                     } catch (IOException error) { throw new IllegalStateException(Messages.tr("menu-engine.013"), error); }
                     String after = session.afterCalibration;
                     host.message(session.player, Messages.tr("menu-engine.012", name, CalibrationPresets.MAX));

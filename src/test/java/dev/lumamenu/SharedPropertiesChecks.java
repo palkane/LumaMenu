@@ -43,5 +43,25 @@ final class SharedPropertiesChecks {
         if (count != WRITERS * KEYS)
             throw new AssertionError("concurrent saves lost entries: " + count + " of " + WRITERS * KEYS);
         System.out.println("SharedProperties: " + WRITERS + " processes kept all " + count + " entries");
+        recheck(folder.resolve("recheck.properties"));
+    }
+
+    /** A reader trusts its last look for the recheck window; its own writes and a later look see everything. */
+    private static void recheck(Path file) throws Exception {
+        Files.deleteIfExists(file);
+        var reader = new SharedProperties(file, "checks", "shared-", 300);
+        var writer = new SharedProperties(file, "checks", "shared-", 300);
+        reader.refresh();
+        writer.put("a", "1");
+        if (reader.refresh() || reader.properties().containsKey("a"))
+            throw new AssertionError("a reader looked at the file again inside its recheck window");
+        reader.put("b", "2");
+        if (!"1".equals(reader.properties().getProperty("a")) || !"2".equals(reader.properties().getProperty("b")))
+            throw new AssertionError("a write must merge the latest file contents at once");
+        writer.put("c", "3");
+        Thread.sleep(350);
+        if (!reader.refresh() || !"3".equals(reader.properties().getProperty("c")))
+            throw new AssertionError("a reader must see another server's write after the recheck window");
+        System.out.println("SharedProperties: readers look at the file at most once per recheck window");
     }
 }

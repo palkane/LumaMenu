@@ -47,6 +47,9 @@ tasks.register('menuChecks', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'dev.lumamenu.MenuChecks'
     systemProperty 'java.awt.headless', 'true'
+    // The checks save and read shared files back at once, like two servers in a row.
+    systemProperty 'lumamenu.shared-recheck-millis', '0'
+    maxHeapSize = '2g'
 }
 // The engine checks run vanilla server code (display transform decomposition), so they need the server jar.
 if (platformClasspath) check.dependsOn menuChecks
@@ -56,6 +59,7 @@ tasks.register('stressChecks', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'dev.lumamenu.StressChecks'
     systemProperty 'java.awt.headless', 'true'
+    systemProperty 'lumamenu.shared-recheck-millis', '0'
     maxHeapSize = '3g'
     args providers.gradleProperty('stressData').orElse('').get(),
         providers.gradleProperty('stressPlayers').orElse('').get(),

@@ -9,13 +9,18 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A per-player properties file that another server may write too (servers can share one data folder). It is read
- * again whenever its modification time changes. Every save holds an exclusive lock on a sibling {@code .lock} file
+ * again whenever its modification time changes; readers look at the file at most once per {@link #RECHECK_MILLIS}
+ * (the getters are called many times per tick), so another server's write shows up here within that time. Every save holds an exclusive lock on a sibling {@code .lock} file
  * while it re-reads, merges and atomically replaces the file, so saves from other servers are never lost. A null path
  * keeps everything in memory.
  */
 final class SharedProperties {
     /** File locks belong to the whole process, so threads of one server queue here before taking the file lock. */
     private static final Map<Path, Object> GUARDS = new ConcurrentHashMap<>();
+    /** How long a reader trusts its last look at the file; 0 looks every time (system property for the checks). */
+    static final long RECHECK_MILLIS = Long.getLong("lumamenu.shared-recheck-millis", 1000);
+    private final long recheckNanos;
+    private long checked;
     private final Path file;
     private final String comment;
     private final String tempPrefix;
@@ -25,6 +30,10 @@ final class SharedProperties {
     private boolean read;
 
     SharedProperties(Path file, String comment, String tempPrefix) {
+        this(file, comment, tempPrefix, RECHECK_MILLIS);
+    }
+    SharedProperties(Path file, String comment, String tempPrefix, long recheckMillis) {
+        this.recheckNanos = Math.max(0, recheckMillis) * 1_000_000;
         this.file = file;
         this.comment = comment;
         this.tempPrefix = tempPrefix;
@@ -37,7 +46,14 @@ final class SharedProperties {
             read = true;
             return first;
         }
+        if (read && recheckNanos > 0 && System.nanoTime() - checked < recheckNanos) return false;
+        return reload();
+    }
+
+    /** Looks at the file now, ignoring {@link #RECHECK_MILLIS}. */
+    private boolean reload() throws IOException {
         List<Object> now = version();
+        checked = System.nanoTime();
         if (read && Objects.equals(now, stamp)) return false;
         Properties next = new Properties();
         if (now != null) try (var input = Files.newInputStream(file)) { next.load(input); }
@@ -81,7 +97,7 @@ final class SharedProperties {
             try (FileChannel channel = FileChannel.open(folder.resolve(target.getFileName() + ".lock"),
                      StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  var lock = channel.lock()) {
-                refresh();
+                reload();
                 Map<String, String> change = changes.apply(current);
                 if (change.isEmpty()) return;
                 Properties next = merged(change);
@@ -90,6 +106,7 @@ final class SharedProperties {
                     try (var output = Files.newOutputStream(temp)) { next.store(output, comment); }
                     Calibration.atomicReplace(temp, file);
                     stamp = version();
+                    checked = System.nanoTime();
                 } finally { Files.deleteIfExists(temp); }
                 current = next;
             }

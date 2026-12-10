@@ -58,7 +58,7 @@ final class MenuBench implements Listener {
         final Map<String, String> errors = new LinkedHashMap<>();
         final List<Double> ticks = new ArrayList<>();
         final double baseline;
-        final boolean warmed;
+        final int cached;
         final long started = System.nanoTime();
         final Traffic sent = new Traffic();
         int next;
@@ -74,7 +74,7 @@ final class MenuBench implements Listener {
             pages.forEach(page -> opens.put(page, new ArrayList<>()));
             long[] recent = Bukkit.getServer().getTickTimes();
             baseline = recent.length == 0 ? 0 : Arrays.stream(recent).average().orElse(0) / 1e6;
-            warmed = engine.warmed(player.getUniqueId());
+            cached = engine.profileEntries();
         }
     }
 
@@ -127,7 +127,7 @@ final class MenuBench implements Listener {
         run.skipped = skip.isEmpty() ? "" : Messages.tr("menu-bench.026", String.join("/", skip), skipped.size());
         runs.put(player.getUniqueId(), run);
         traffic.put(player.getUniqueId(), run.sent);
-        player.sendMessage(Messages.tr("menu-bench.025", pages.size(), rounds, run.skipped, interval, (burst == 1 ? Messages.tr("menu-bench.038") : Messages.tr("menu-bench.037", burst, burst)), Math.round(Math.ceil(pages.size() * rounds / (double) burst) * interval / 20.0), (run.warmed ? "" : Messages.tr("menu-bench.036"))));
+        player.sendMessage(Messages.tr("menu-bench.025", pages.size(), rounds, run.skipped, interval, (burst == 1 ? Messages.tr("menu-bench.038") : Messages.tr("menu-bench.037", burst, burst)), Math.round(Math.ceil(pages.size() * rounds / (double) burst) * interval / 20.0), (run.cached > 0 ? "" : Messages.tr("menu-bench.036"))));
         run.task = Bukkit.getScheduler().runTaskTimer(plugin, () -> step(run), 1, interval);
     }
 
@@ -229,7 +229,7 @@ final class MenuBench implements Listener {
             lines.add(Messages.tr("menu-bench.006"));
             run.errors.forEach((page, error) -> lines.add(Messages.tr("menu-bench.005", page, error)));
         }
-        lines.add(String.format(Locale.ROOT, Messages.tr("menu-bench.004"), run.warmed ? Messages.tr("menu-bench.003") : Messages.tr("menu-bench.002")));
+        lines.add(String.format(Locale.ROOT, Messages.tr("menu-bench.004"), Messages.tr("menu-bench.003", run.cached)));
         lines.add("");
         lines.add(String.format(Locale.ROOT, "%-40s %5s %8s %8s %8s", "page", "n", "avg ms", "first ms", "max ms"));
         run.opens.forEach((page, times) -> {

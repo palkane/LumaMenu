@@ -185,7 +185,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             bench = new MenuBench(this, engine, data, () -> settings.benchExclude());
             bench.register();
             Bukkit.getScheduler().runTaskTimer(this, engine::tick, 1, 1);
-            Bukkit.getOnlinePlayers().forEach(engine::warm);
+            Bukkit.getOnlinePlayers().forEach(engine::profile);
             if (drawIcons) Bukkit.getScheduler().runTask(this, () -> reload(null).whenComplete((done, error) -> {
                 if (error != null) getLogger().log(Level.WARNING, Messages.tr("block-icons.006", error), error);
                 else getLogger().info(Messages.tr("block-icons.007"));
@@ -270,7 +270,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
                         settings = next;
                     }
                     renderer.images(exported.images());
-                    Bukkit.getOnlinePlayers().forEach(engine::warm);
+                    Bukkit.getOnlinePlayers().forEach(engine::profile);
                     long now = System.nanoTime();
                     result.complete(file != null
                         ? Messages.tr("luma-menu-plugin.056", file, engine.pages().size(), (now - start) / 1_000_000, (now - taking) / 1_000_000)
@@ -561,8 +561,8 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         return List.of();
     }
 
-    /** A calibrated player's profile is built in the background right away; quitting releases it. */
-    @EventHandler public void join(PlayerJoinEvent event) { engine.warm(event.getPlayer()); }
+    /** A calibrated player's profile follows their mapping; pages are built as they are shown, quitting releases it. */
+    @EventHandler public void join(PlayerJoinEvent event) { engine.profile(event.getPlayer()); }
     @EventHandler public void input(org.bukkit.event.player.PlayerInputEvent event) { engine.input(event.getPlayer(), event.getInput()); }
     @EventHandler public void quit(PlayerQuitEvent event) {
         engine.close(event.getPlayer(), Reason.PLAYER_QUIT, false);
