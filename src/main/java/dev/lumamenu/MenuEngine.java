@@ -32,6 +32,8 @@ final class MenuEngine implements LumaMenuApi {
          * the GUI height no longer matches the calibration (see HitSurface.notice); empty turns it off.
          */
         default String screenNotice() { return ""; }
+        /** {@code zoom}: menus are drawn larger on GUIs taller than the reference (see {@link MenuZoom}). */
+        default boolean zoom() { return false; }
         default void begin(Player player) {}
         default void end(Player player) {}
         /**
@@ -329,10 +331,9 @@ final class MenuEngine implements LumaMenuApi {
         Session session = sessions.get(player.getUniqueId());
         RenderMode drawn = clients.screen(player.getUniqueId()) != null ? RenderMode.ENHANCED : mode;
         if (session != null && session.attempt == null) {
-            var mapping = mapping(player.getUniqueId());
             String shown = shown(session);
             Layouts.Page page = compiled.pages().get(shown);
-            profiles.get(player.getUniqueId(), mapping, page, drawn, page.lookDown());
+            profiles.get(player.getUniqueId(), drawn(player.getUniqueId(), page), page, drawn, page.lookDown());
         }
         preferences.save(player.getUniqueId(), mode);
         profile(player);
@@ -489,6 +490,26 @@ final class MenuEngine implements LumaMenuApi {
                                        boolean down) {
         return profiles.get(player.getUniqueId(), mapping, page, mode, down);
     }
+    /** How much {@code page} is zoomed for the player ({@link MenuZoom}), drawn with {@code mapping}. */
+    private MenuZoom zoom(UUID player, Calibration.Mapping mapping, Layouts.Page page) {
+        return host.zoom() ? MenuZoom.of(frame(player), mapping, page) : MenuZoom.NONE;
+    }
+    /** The mapping the player's displays of {@code page} are built with: their calibration, zoomed. */
+    private Calibration.Mapping drawn(UUID player, Layouts.Page page) {
+        Calibration.Mapping mapping = mapping(player);
+        return mapping == null ? null : zoom(player, mapping, page).drawn(mapping);
+    }
+    private record Zoomed(Object canvas, MenuZoom zoom, String page, Calibration.Frame frame) {
+        @Override public boolean equals(Object other) {
+            return other instanceof Zoomed z && z.canvas == canvas && z.zoom.equals(zoom) && z.page.equals(page)
+                && z.frame.equals(frame);
+        }
+        @Override public int hashCode() { return Objects.hash(System.identityHashCode(canvas), zoom, page, frame); }
+    }
+    /** Zoomed click areas of recently shown surfaces (a page's canvas areas are one object per mapping entry). */
+    private final Map<Zoomed, MenuZoom.Surface> zoomedHits = new LinkedHashMap<>(16, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Zoomed, MenuZoom.Surface> eldest) { return size() > 256; }
+    };
     /** A menu or calibration is open for the player. */
     boolean busy(UUID player) { host.requireMain(); return sessions.containsKey(player); }
 
@@ -509,7 +530,7 @@ final class MenuEngine implements LumaMenuApi {
         if (mapping == null) throw new IllegalStateException(Messages.tr("menu-engine.039"));
         // Built (or found) before anything changes on the client, so a page that cannot be drawn fails here.
         Layouts.Page drawn = compiled.pages().get(shown(player.getUniqueId(), target.id()));
-        entry(player, mapping, drawn, mode(player), drawn.lookDown());
+        entry(player, zoom(player.getUniqueId(), mapping, drawn).drawn(mapping), drawn, mode(player), drawn.lookDown());
         Map<String, String> checked = checkedValues(values);
         if (submerged(player)) {
             // Not shown at all: the closed callback still arrives, a tick later as for any other close.
@@ -806,6 +827,7 @@ final class MenuEngine implements LumaMenuApi {
         profiles.reset(compiled.rotationHitStep());
         hiddenHits.clear();
         placements.clear();
+        zoomedHits.clear();
     }
 
     void click(Player player, String identifier) {
@@ -839,7 +861,9 @@ final class MenuEngine implements LumaMenuApi {
             if (!values.visible(page.controls().get(i).visibleIf())) hiddenControls.add(i);
         for (int i = 0; i < page.visuals().size(); i++)
             if (!values.visible(page.visuals().get(i).visibleIf())) hiddenVisuals.add(i);
-        var mapping = mapping(session.player.getUniqueId());
+        var base = mapping(session.player.getUniqueId());
+        var zoom = zoom(session.player.getUniqueId(), base, page);
+        var mapping = zoom.drawn(base);
         if (entities) session.down = host.look(session.player, page.lookDown() && session.mode == RenderMode.COMPATIBLE);
         double[] shifts = page.shifts(values::apply);
         Placed placed = shifts == null ? null : placements.computeIfAbsent(new Placement(page.id(), mapping.key(),
@@ -876,14 +900,22 @@ final class MenuEngine implements LumaMenuApi {
         boolean escape = page.closeWithEscape(host.closeWithEscape());
         // A page that offers this player its own close control needs no Dialog "×" (Esc stays off as well).
         boolean chrome = corner && !ownClose(page, allowed);
-        var hit = placed != null ? placed.hits().computeIfAbsent(Set.copyOf(hiddenControls), hidden ->
+        var canvasHit = placed != null ? placed.hits().computeIfAbsent(Set.copyOf(hiddenControls), hidden ->
                 HitGeometry.compile(placed.page(), mapping, placed.prepared(), compiled.rotationHitStep(), session.mode, hidden))
             : hiddenControls.isEmpty() ? cached.hit()
             : hiddenHits.computeIfAbsent(new HiddenHit(page.id(), mapping.key(), session.mode, session.down,
                 Set.copyOf(hiddenControls)), key -> HitGeometry.compile(page, mapping,
                 cached.prepared(), compiled.rotationHitStep(), session.mode, key.hidden()));
+        var frame = frame(id);
+        // A zoomed page's canvas areas are scaled into the wider body; its surface then spans body rows of its own.
+        var zoomed = !zoom.zoomed() ? null : zoomedHits.computeIfAbsent(new Zoomed(canvasHit, zoom, page.id(), frame),
+            key -> zoom.zoom(canvasHit, placed == null ? page : placed.page(), frame));
+        var hit = zoomed == null ? canvasHit : zoomed.hit();
+        int originY = zoomed == null ? page.surfaceOriginY() : zoomed.originY();
+        int lineAdvance = zoom.advance();
         var surface = chrome ? hit.chrome().surface() : hit.surface();
-        int footerRows = HitSurface.usableRows(page.surfaceRows(), page.surfaceOriginY(), true);
+        int footerRows = zoomed == null ? HitSurface.usableRows(page.surfaceRows(), page.surfaceOriginY(), true)
+            : Math.min(zoomed.rows(), zoomed.footerRows());
         // Whether anything this player can use right now sits in the two rows a footer takes. The hidden footer only
         // waits for clickable controls; hover-only areas there just lose their tooltip.
         boolean low = allowed.stream().anyMatch(index -> surface.stream()
@@ -893,20 +925,19 @@ final class MenuEngine implements LumaMenuApi {
         Close close = !corner ? Close.NATIVE : escape && host.escapeFooter() && !lowClick ? Close.HIDDEN : Close.CORNER;
         if (close == Close.NATIVE && low)
             throw new IllegalStateException(Messages.tr("menu-engine.022", page.id()));
-        int rows = close.footer() ? footerRows
+        int rows = close.footer() ? footerRows : zoomed != null ? zoomed.rows()
             : HitSurface.usableRows(page.surfaceRows(), page.surfaceOriginY(), false);
         // reach-up rows above this player's frame are off the Dialog body and stay unclickable.
-        var frame = frame(id);
-        int from = HitSurface.firstRow(page.surfaceOriginY(), frame);
+        int from = zoomed != null ? 0 : HitSurface.firstRow(page.surfaceOriginY(), frame);
         // When row `from` is the body's first line, areas just above it are lifted into the widget's top margin.
-        boolean first = Math.floorDiv(page.surfaceOriginY(), 9) + from + frame.extra() == 0;
+        boolean first = zoomed == null && Math.floorDiv(page.surfaceOriginY(), 9) + from + frame.extra() == 0;
         var lifts = first ? HitSurface.lifts(hit.regions(), page.surfaceOriginX(), page.surfaceOriginY() + 9 * from,
             frame.pad())
             : List.<HitSurface.Lift>of();
         // The client mod reports every GUI size change itself; old fixed-body calibrations carry no height to compare.
         String noticeText = host.screenNotice();
         var notice = noticeText.isEmpty() || frame.screen() == 0 || clients.screen(id) != null
-            ? null : HitSurface.notice(noticeText, frame);
+            ? null : HitSurface.notice(noticeText, frame, lineAdvance);
         Component title = Component.text(debug.contains(id) ? displays.debugCounts(prepared, values) : " ");
         java.util.function.Function<ActionTokens.Page, Shown> build = actions -> {
             Map<Integer, ClickEvent> clicks = new HashMap<>();
@@ -920,10 +951,14 @@ final class MenuEngine implements LumaMenuApi {
                 else execute(session, control, control.actions(), values);
             })));
             ClickEvent exit = actions.bind(session::close);
-            // Every body is as wide as the calibration probe's; a narrower canvas is padded to its place in the line.
-            Component body = HitSurface.frame(HitSurface.bind(surface, lifts, clicks, tips, allowed, from, rows,
-                page.surfaceOriginX(), page.surfaceAdvance(), HitSurface.ADVANCE, chrome ? hit.chrome() : null, exit,
-                overlay), page.surfaceOriginY(), from, rows, HitSurface.ADVANCE, close.footer(), frame, notice);
+            // Every body is as wide as the calibration probe's (or the zoomed body); a narrower canvas is padded to
+            // its place in the line.
+            Component lines = zoomed == null
+                ? HitSurface.bind(surface, lifts, clicks, tips, allowed, from, rows, page.surfaceOriginX(),
+                    page.surfaceAdvance(), HitSurface.ADVANCE, chrome ? hit.chrome() : null, exit, overlay)
+                : HitSurface.bind(surface, lifts, clicks, tips, allowed, 0, rows, 0, lineAdvance, lineAdvance,
+                    chrome ? hit.chrome() : null, exit, overlay);
+            Component body = HitSurface.frame(lines, originY, from, rows, lineAdvance, close.footer(), frame, notice);
             return new Shown(actions, body, exit, close, escape, title);
         };
         // Only values changed and the client still shows this menu's Dialog with unused tokens: if the Dialog comes out
@@ -938,7 +973,7 @@ final class MenuEngine implements LumaMenuApi {
         stamps.put(id, new Stamp(session.id, next.actions().nonce, ++presentations));
         session.shown = next;
         if (!resend) return;
-        host.show(session.player, next.body(), next.exit(), HitSurface.BODY_WIDTH, close, escape, next.title());
+        host.show(session.player, next.body(), next.exit(), zoom.bodyWidth(), close, escape, next.title());
         session.escape = close == Close.CORNER && escape;
         session.grace = ESCAPE_GRACE_TICKS;
     }

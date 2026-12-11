@@ -1701,6 +1701,12 @@ final class Layouts {
             if (left >= right || top >= bottom) continue;
             for (int y = top; y < bottom; y++) Arrays.fill(pixels[y], left, right, index);
         }
+        return stripes(pixels, originX, originY);
+    }
+
+    /** Disjoint rectangles, none crossing a 9-row stripe, of the owners in {@code pixels} (−1: nobody). */
+    static List<Region> stripes(int[][] pixels, int originX, int originY) {
+        int height = pixels.length, width = height == 0 ? 0 : pixels[0].length;
         List<Region> result = new ArrayList<>();
         for (int stripe = 0; stripe < height; stripe += 9) {
             boolean[][] used = new boolean[9][width];

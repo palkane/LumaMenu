@@ -75,7 +75,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
     record Settings(boolean cornerClose, boolean hideWarning, int rotationHitStep, boolean calibrateOnJoin,
                     boolean closeWithEscape, boolean hideExperienceBar, boolean replaceCrosshair, int calibrationClicks,
                     boolean escapeFooter, boolean hideFocusOutline, Set<String> benchExclude, String screenNotice,
-                    boolean blockIcons, String blockIconsClientJar) {}
+                    boolean blockIcons, String blockIconsClientJar, boolean zoom) {}
     private BlockIcons blockIcons;
     /** Vanilla block items of this server, read once at enable. */
     private List<String> vanillaItems = List.of();
@@ -848,6 +848,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         @Override public boolean closeWithEscape() { return settings.closeWithEscape(); }
         @Override public boolean escapeFooter() { return settings.escapeFooter(); }
         @Override public String screenNotice() { return settings.screenNotice(); }
+        @Override public boolean zoom() { return settings.zoom(); }
         @Override public int calibrationClicks() { return settings.calibrationClicks(); }
         @Override public boolean submerged(Player player) {
             return player.isUnderWater() || player.getEyeLocation().getBlock().getType() == org.bukkit.Material.LAVA;
@@ -999,7 +1000,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
 
     static Settings readSettings(org.bukkit.configuration.ConfigurationSection config) {
         for (String key : List.of("corner-close", "hide-warning", "calibrate-on-join", "close-with-escape",
-                "hide-experience-bar", "replace-crosshair", "escape-footer", "hide-focus-outline", "block-icons"))
+                "hide-experience-bar", "replace-crosshair", "escape-footer", "hide-focus-outline", "block-icons", "zoom"))
             if (config.contains(key) && !config.isBoolean(key))
                 throw new IllegalArgumentException(Messages.tr("layouts.001", key));
         return new Settings(config.getBoolean("corner-close", true), config.getBoolean("hide-warning", true),
@@ -1007,7 +1008,8 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             config.getBoolean("close-with-escape", true), config.getBoolean("hide-experience-bar", true),
             config.getBoolean("replace-crosshair", false), clicks(config), config.getBoolean("escape-footer", true),
             config.getBoolean("hide-focus-outline", true), benchExclude(config), screenNotice(config),
-            config.getBoolean("block-icons", true), config.getString("block-icons-client-jar", ""));
+            config.getBoolean("block-icons", true), config.getString("block-icons-client-jar", ""),
+            config.getBoolean("zoom", true));
     }
     static String screenNotice() { return Messages.tr("notice.screen-change"); }
     /** Plain one-line text: its color carries the calibrated height, so color codes cannot apply. */

@@ -31,7 +31,7 @@ LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给�
 
 ## 资源包
 
-资源包里有点击区字体、图片模型和几个核心着色器（`gui`、`text`、`item`、`entity`、`position_color`、`position_tex_color`、`glint`）。基础目录是 26.3 的着色器；较旧的客户端由 overlay 按资源包格式换回各自版本的原版着色器，并带上准星、屏幕变化提示、焦点框、隐藏底栏按钮和去模糊的移植版本（`pack.mcmeta` 同时写新旧两套格式字段）。合包工具必须保留 overlay 目录和 `pack.mcmeta` 的 `overlays`，否则旧客户端会加载 26.3 的着色器而出错。增删图片或改了与资源包有关的选项（`hide-warning`、`hide-focus-outline`、`escape-footer`、`replace-crosshair`、`resource-namespace`）后，要重新导出并合包；`/lumamenu reload` 和 `/lumamenu export` 都会重写 zip。
+资源包里有点击区字体、图片模型和几个核心着色器（`gui`、`text`、`item`、`entity`、`position_color`、`position_tex_color`、`glint`）。基础目录是 26.3 的着色器；较旧的客户端由 overlay 按资源包格式换回各自版本的原版着色器，并带上准星、屏幕变化提示、焦点框、隐藏底栏按钮和去模糊的移植版本（`pack.mcmeta` 同时写新旧两套格式字段）。合包工具必须保留 overlay 目录和 `pack.mcmeta` 的 `overlays`，否则旧客户端会加载 26.3 的着色器而出错。增删图片或改了与资源包有关的选项（`hide-warning`、`hide-focus-outline`、`escape-footer`、`replace-crosshair`、`resource-namespace`）或首次升级到带 `zoom` 的版本后，要重新导出并合包；`/lumamenu reload` 和 `/lumamenu export` 都会重写 zip。
 
 - **CraftEngine**：在 CraftEngine 的 `config.yml` 里把 `LumaMenu/resourcepack/lumamenu-26.3.zip` 加进 `merge-external-zip-files`，然后 `ce reload all`。如果别的资源包也带 `assets/minecraft/shaders/core/*`，在 `duplicated-files-handler` 里让 LumaMenu 的文件优先。
 - **其他资源包管理插件**（ItemsAdder、Nexo、手工资源包）：用该插件“合并外部 zip/文件夹”的功能，或直接把 zip 内容解压进资源包。核心着色器必须是 LumaMenu 的版本；如果你的资源包已经改过同名核心着色器，两边需要手工合并。
@@ -45,6 +45,7 @@ LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给�
 
 - 每人最多保存 5 个预设（`/lumamenu calibrate`），换窗口大小、GUI 缩放或视野时切换。
 - GUI 高度与定位时不同时，菜单第一行显示 `screen-change-notice`。改视野检测不到。
+- 画布是 452×180 GUI 单位，GUI 缩放小时菜单会变小、小字缺笔画。`zoom: true`（默认）时 GUI 高 H 的玩家菜单放大 H/360 倍（1080p 窗口 3 倍缩放不变），画面和点击区一起放大，Dialog 正文随之加宽（最宽 1024，按 4:3 屏幕留边）；页面放不下时自动缩小倍数。只对 1.21.11 起的客户端生效。
 - 水下和岩浆里客户端会缩小视野，菜单拒绝打开。
 - 装了可选客户端模组（Fabric）的玩家不需要定位。
 

@@ -41,6 +41,13 @@ hide-focus-outline: true
 # is used. Run /lumamenu reload after changing it; the first time, rebuild the merged pack too.
 # screen-change-notice: "Screen size changed, menus may miss clicks; please recalibrate"
 
+# Draw menus larger on taller GUIs (default on). The canvas is 452x180 GUI units, so at GUI scale 2 or less a menu is
+# small and small text loses strokes. A GUI H units high zooms menus by H/360 (a 1080p window at GUI scale 3 stays as
+# it is) as far as the screen allows: the click areas are scaled into a wider Dialog body (at most 1024, fitting a 4:3
+# screen). Only clients from 1.21.11 with a current calibration or the client mod. Run /lumamenu reload after changing
+# it; rebuild the merged pack when you first update to a version that has it (gui.vsh hides the wider body's outline).
+zoom: true
+
 # Click outline precision of rotated nodes (including rotated parent groups): 1, 2, 4, 8 or 16, default 2 click units.
 # Larger means coarser steps and usually fewer glyphs/packets; whole cells touching the outline are clickable, so edges
 # may reach out by less than a cell. Models use their bounds, other controls their rectangle; the picture is unchanged

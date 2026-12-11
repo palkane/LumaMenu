@@ -17,12 +17,65 @@ final class NativeFrameChecks {
     }
     static int checks() { return checks; }
 
-    /** gui.vsh's luma_menu_outline for a screen of this GUI size (Screen.width/height). */
+    /** MenuZoom.spread per GUI height (from MenuChecks); gui.vsh computes the same. */
+    private static java.util.Map<Integer, Integer> spreads = java.util.Map.of();
+    private static int spread(int height) { return spreads.getOrDefault(height, 0); }
+    /** gui.vsh's luma_menu_outline for a screen of this GUI size (Screen.width/height): a 462 or a zoomed body. */
     static boolean outlineVertex(int width, int height, double x, double y) {
         int rows = Math.max(20, Math.floorDiv(height - 58, 9));
         int left = Math.max(10, Math.floorDiv(width - 462, 2)), top = height - 23 - 9 * rows;
-        return near(x, left, left + 1, left + 461, left + 462)
+        int body = 462 + 2 * spread(height), wide = Math.max(10, Math.floorDiv(width - body, 2));
+        return (near(x, left, left + 1, left + 461, left + 462) || near(x, wide, wide + 1, wide + body - 1, wide + body))
             && (near(y, top, top + 1, height - 16, height - 15) || near(y, top, top + 1, height - 34, height - 33));
+    }
+
+    /**
+     * Zoomed bodies (MenuZoom) in the real 26.3 Dialog: on every screen at least 4:3 the wider body keeps its rows and
+     * sits exactly spread units left of the 462 one, so each line's units keep their place; every click MenuChecks
+     * expects there lands on that control; its focus outline is hidden. Adds the outlines to {@code cases} for the GPU.
+     */
+    static void zoom(Path root, Font font, com.google.gson.JsonArray cases) throws Exception {
+        var json = JsonParser.parseString(Files.readString(root.resolve("zoom-bodies.json"))).getAsJsonObject();
+        var map = new java.util.HashMap<Integer, Integer>();
+        for (var entry : json.getAsJsonObject("spreads").entrySet()) map.put(Integer.parseInt(entry.getKey()), entry.getValue().getAsInt());
+        spreads = map;
+        int bodies = 0, clicks = 0;
+        for (var element : json.getAsJsonArray("bodies")) {
+            var fixture = element.getAsJsonObject();
+            int screen = fixture.get("screen").getAsInt(), rows = fixture.get("rows").getAsInt();
+            int width = fixture.get("bodyWidth").getAsInt(), spread = fixture.get("spread").getAsInt();
+            check(spread == spread(screen) && width == 462 + 2 * spread, "fixture spread matches MenuZoom at " + screen);
+            var body = ComponentSerialization.CODEC.parse(JsonOps.INSTANCE, fixture.get("body")).getOrThrow();
+            for (int screenWidth : new int[]{(int) Math.ceil(screen * 4 / 3.0), (int) Math.round(screen * 16 / 9.0),
+                    (int) Math.round(screen * 21 / 9.0)}) {
+                var base = DialogGeometry.measure(DialogGeometry.rows(rows), font, 462, DialogGeometry.Mode.CORNER, screenWidth, screen);
+                var zoomed = DialogGeometry.measure(body, font, width, DialogGeometry.Mode.CORNER, screenWidth, screen);
+                check(zoomed.maxScroll() == 0 && zoomed.bodyWidth() == width && zoomed.bodyY() == base.bodyY()
+                        && zoomed.bodyHeight() == base.bodyHeight() && zoomed.bodyX() == base.bodyX() - spread,
+                    "zoomed body " + width + " keeps the frame's rows, " + spread + " left of the 462 body at "
+                        + screenWidth + "x" + screen + ": " + zoomed + " vs " + base);
+                for (int[] quad : outline(zoomed.bodyX(), zoomed.bodyY(), zoomed.bodyWidth(), zoomed.bodyHeight()))
+                    check(hidden(screenWidth, screen, quad), "zoomed focus outline is hidden at " + screenWidth + "x" + screen);
+                if (spread > 1) for (int[] quad : outline(zoomed.bodyX() + 1, zoomed.bodyY(), zoomed.bodyWidth(), zoomed.bodyHeight()))
+                    check(!hidden(screenWidth, screen, quad), "fault control: a zoomed outline one unit right stays visible");
+                var item = new com.google.gson.JsonObject();
+                item.addProperty("width", screenWidth); item.addProperty("height", screen);
+                item.addProperty("guiWidth", screenWidth); item.addProperty("guiHeight", screen);
+                item.addProperty("x", zoomed.bodyX()); item.addProperty("y", zoomed.bodyY());
+                item.addProperty("w", zoomed.bodyWidth()); item.addProperty("h", zoomed.bodyHeight());
+                cases.add(item);
+                for (var click : fixture.getAsJsonArray("clicks")) {
+                    var c = click.getAsJsonObject();
+                    var sent = NativeDialogChecks.click(body, font, width, screenWidth, screen,
+                        4 + c.get("x").getAsInt() + .5f, 10 + c.get("y").getAsInt() + .5f);
+                    check(sent.size() == 1 && sent.getFirst().getPath().equals(c.get("id").getAsString()),
+                        "a real click at " + c + " on the zoomed body at " + screenWidth + "x" + screen + " sends " + sent);
+                    clicks++;
+                }
+                bodies++;
+            }
+        }
+        System.out.println("Zoomed bodies: " + bodies + " placed " + "exactly and " + clicks + " real clicks on their controls");
     }
     /**
      * position_tex_color.vsh's luma_footer_button: the hidden close footer's blank button is 1×20 at
@@ -57,6 +110,7 @@ final class NativeFrameChecks {
      */
     static void focusOutlines(Path root, Font font) throws Exception {
         var cases = new com.google.gson.JsonArray();
+        zoom(root, font, cases);
         int frames = 0, legacyKept = 0, footers = 0;
         java.util.List<int[]> sizes = new java.util.ArrayList<>();
         for (int width = 320; width <= 1100; width += 13) for (int height = 238; height <= 720; height += 4) sizes.add(new int[]{width, height});

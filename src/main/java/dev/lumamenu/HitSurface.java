@@ -62,11 +62,13 @@ final class HitSurface {
      * the window or GUI scale changed and the hit layer no longer lines up. Its color #07GGBB carries that height
      * (G low nibble + B) and the margin (G bit 6); its shadow is #06GGBB. Centered in the line with a net advance of 0.
      */
-    static Component notice(String text, Calibration.Frame frame) {
+    static Component notice(String text, Calibration.Frame frame) { return notice(text, frame, ADVANCE); }
+    /** {@code advance}: the width of the body's lines (wider for a zoomed menu, see {@link MenuZoom}). */
+    static Component notice(String text, Calibration.Frame frame, int advance) {
         if (frame.screen() == 0) throw new IllegalArgumentException(Messages.tr("hit-surface.010"));
         boolean coarse = !frame.standard();
         int data = (0x80 | (coarse ? 0x40 : 0) | frame.screen() >> 8) << 8 | frame.screen() & 0xFF;
-        int width = Math.round(TextLayout.measure(text)), left = Math.max(0, (ADVANCE - width) / 2);
+        int width = Math.round(TextLayout.measure(text)), left = Math.max(0, (advance - width) / 2);
         return Component.text().append(space(left))
             .append(Component.text(text).font(Key.key("minecraft", "default"))
                 .color(net.kyori.adventure.text.format.TextColor.color(NOTICE_TEXT << 16 | data))

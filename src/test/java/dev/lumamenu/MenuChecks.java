@@ -399,6 +399,7 @@ public final class MenuChecks {
         presets();
         clientMods();
         screenNotice();
+        zoom();
         calibrationCheck();
         calibrationUndo();
         templates();
@@ -2835,6 +2836,191 @@ public final class MenuChecks {
         align.save(other.id, MAPPING, Calibration.Frame.of(270));
         engine.open(owner.plugin, other.player, "p", Map.of(), a -> {}, c -> {});
         check(!plain.serialize(host.body(other.id)).contains(text), "screen-change-notice \"\" sends no notice");
+    }
+
+    /**
+     * Menus zoom by GUI height / 360 (MenuZoom): the body is wider, every control's zoomed place takes its click, the
+     * displays are drawn k times larger about the camera axis, a page shrinks k to fit its frame, and nothing zooms
+     * on a 360-high GUI, an unpadded client, an old calibration or with the setting off.
+     */
+    private static void zoom() throws Exception {
+        check(MenuZoom.spread(360) == 0 && MenuZoom.spread(371) == 0 && MenuZoom.steps(540) == 48
+                && MenuZoom.spread(540) == 119 && new MenuZoom(48, 119, 226, 90).bodyWidth() == 700,
+            "the reference height is not zoomed; 540 zooms 1.5 in a 700-wide body (a 4:3 screen less margins)");
+        for (int screen = 238; screen <= 4000; screen++) {
+            int spread = MenuZoom.spread(screen), width = HitSurface.BODY_WIDTH + 2 * spread;
+            check(width <= MenuZoom.BODY_LIMIT && (spread == 0 || width <= screen * 4 / 3 - 20)
+                    && (spread == 0) == (MenuZoom.steps(screen) == MenuZoom.STEPS || screen * 4 / 3 - 20 - 462 < 2),
+                "zoomed body width fits a 4:3 screen and the Dialog limit at " + screen);
+            check(HitSurface.ADVANCE + 2 * spread <= MenuZoom.BODY_LIMIT, "zoomed lines stay within one space glyph");
+        }
+        Path dir = Files.createTempDirectory(root, "zoom-"), layouts = dir.resolve("layouts");
+        Files.createDirectories(layouts);
+        StringBuilder grid = new StringBuilder("format: 4\nid: z\npages:\n  z:\n    elements:\n");
+        for (int column = 0; column < 6; column++) for (int row = 0; row < 4; row++)
+            grid.append("      b").append(column).append(row).append(": {button: x, size: [60, 20], at: [")
+                .append(40 + 74 * column).append(", ").append(25 + 40 * row).append("], click: \"say: b")
+                .append(column).append(row).append("\"}\n");
+        grid.append("      label: {text: hello, at: [226, 170]}\n");
+        Files.writeString(layouts.resolve("z.yml"), grid.toString());
+        Files.writeString(layouts.resolve("r.yml"), """
+            format: 4
+            id: r
+            reach-up: 90
+            pages:
+              r:
+                elements:
+                  high: {button: h, size: [100, 20], at: [226, -60], click: "say: high"}
+                  low: {button: l, size: [100, 20], at: [226, 150], click: "say: low"}
+            """);
+        Files.writeString(layouts.resolve("n.yml"), """
+            format: 4
+            id: n
+            corner-close: false
+            pages:
+              n:
+                elements:
+                  low: {button: l, size: [100, 12], at: [226, 150], click: "say: native"}
+            """);
+        Client client = new Client();
+        Owner owner = new Owner();
+        Host host = new Host();
+        host.zoom = true;
+        var align = new Calibration.Store(dir.resolve("calibration.properties"));
+        var cache = new MenuCache(dir.resolve("compiled.json.gz"));
+        cache.save(MenuCache.compile(Layouts.load(layouts), List.of(), 2));
+        var clients = new ClientMods();
+        var engine = new MenuEngine(owner.plugin, host, displays((player, packet) -> serialize(packet)),
+            align, cache, cache.read(), new RenderPreferences(dir.resolve("render-modes.properties")), clients);
+        var page = cache.read().pages().get("z");
+        var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+        // Bodies for NativeFrameChecks.zoom: the real 26.3 Dialog must place and click them where these checks do.
+        JsonArray fixtures = new JsonArray();
+        for (var mapping : List.of(MAPPING, new Calibration.Mapping(310, 310, 221, 93)))
+            for (int screen : new int[]{300, 360, 420, 540, 720, 1080, 1440}) {
+                var frame = Calibration.Frame.of(screen);
+                align.save(client.id, mapping, frame);
+                var zoom = MenuZoom.of(frame, mapping, page);
+                engine.open(owner.plugin, client.player, "z", Map.of(), a -> {}, c -> {});
+                var body = host.body(client.id);
+                check(host.bodyWidths.get(client.id) == zoom.bodyWidth()
+                        && plain.serialize(body).split("\n", -1).length == frame.rows(),
+                    "the body is " + zoom.bodyWidth() + " wide and fills the frame at " + screen);
+                check(zoom.zoomed() == screen >= 372 && (screen > 720 || zoom.steps() == MenuZoom.steps(screen)),
+                    "a full canvas zooms by GUI height / 360 (up to the widest body) at " + screen);
+                double k = zoom.scale();
+                JsonArray clicks = new JsonArray();
+                for (int column = 0; column < 6; column++) for (int row = 0; row < 4; row++) {
+                    double cx = 40 + 74 * column, cy = 25 + 40 * row;
+                    for (double[] at : new double[][]{{cx, cy}, {cx - 28, cy - 8}, {cx + 28, cy + 8}, {cx - 28, cy + 8}}) {
+                        int bx = (int) Math.floor(mapping.ox() + k * (at[0] - mapping.ox())) + zoom.spread();
+                        int by = (int) Math.floor(mapping.oy() + k * (at[1] - mapping.oy())) + 9 * frame.extra();
+                        String hit = clickAt(host.body(client.id), bx, by);
+                        var expected = new JsonObject();
+                        expected.addProperty("x", bx); expected.addProperty("y", by);
+                        expected.addProperty("id", clickAt(body, bx, by));
+                        clicks.add(expected);
+                        engine.click(client.player, hit);
+                        check(host.messages.getLast().equals("b" + column + row),
+                            "zoomed " + k + " click at canvas " + at[0] + "," + at[1] + " reaches b" + column + row
+                                + " at " + screen);
+                    }
+                }
+                if (mapping == MAPPING) {
+                    var fixture = new JsonObject();
+                    fixture.addProperty("screen", screen);
+                    fixture.addProperty("rows", frame.rows());
+                    fixture.addProperty("bodyWidth", zoom.bodyWidth());
+                    fixture.addProperty("spread", zoom.spread());
+                    fixture.add("clicks", clicks);
+                    fixture.add("body", JsonParser.parseString(GsonComponentSerializer.gson().serialize(body)));
+                    fixtures.add(fixture);
+                }
+                if (zoom.zoomed()) {
+                    double gap = 40 + 74 * 0 + 37;
+                    int bx = (int) Math.floor(mapping.ox() + k * (gap - mapping.ox())) + zoom.spread();
+                    int by = (int) Math.floor(mapping.oy() + k * (25 - mapping.oy())) + 9 * frame.extra();
+                    check(noClickAt(host.body(client.id), bx, by), "the gap between zoomed buttons stays unclickable");
+                    int right = (int) Math.ceil(mapping.ox() + k * (452 - mapping.ox())) + zoom.spread();
+                    double top = mapping.oy() + k * (0 - mapping.oy()) + 9 * frame.extra();
+                    int chromeRow = (int) Math.ceil(top / 9 - 1e-9);
+                    check(clickAt(host.body(client.id), right - 6, 9 * chromeRow + 4)
+                            .equals(identifier(host.exits.get(client.id))),
+                        "the corner × sits at the zoomed canvas's top right at " + screen);
+                    var drawn = zoom.drawn(mapping);
+                    for (var p : MenuCache.prepare(page, drawn, RenderMode.ENHANCED)) {
+                        if (Set.of("item", "block").contains(p.visual().kind())) continue;
+                        near(mapping.ox() + mapping.sx() * p.side(), mapping.ox() + k * (p.visual().x() - mapping.ox()),
+                            "displays are drawn k times larger about the axis (X) at " + screen);
+                        near(mapping.oy() - mapping.sy() * p.up(), mapping.oy() + k * (p.visual().y() - mapping.oy()),
+                            "displays are drawn k times larger about the axis (Y) at " + screen);
+                    }
+                }
+                engine.close(client.player);
+            }
+
+        var frame = Calibration.Frame.of(540);
+        align.save(client.id, MAPPING, frame);
+        var reach = MenuZoom.of(frame, MAPPING, cache.read().pages().get("r"));
+        check(reach.zoomed() && reach.steps() < MenuZoom.steps(540) && reach.fits(frame, cache.read().pages().get("r"))
+                && !new MenuZoom(reach.steps() + 1, reach.spread(), 226, 90).fits(frame, cache.read().pages().get("r")),
+            "a page reaching 90 up shrinks its zoom until its top row fits the frame: " + reach.steps());
+        engine.open(owner.plugin, client.player, "r", Map.of(), a -> {}, c -> {});
+        for (var target : List.of(new double[]{226, -60, 0}, new double[]{226, 150, 1})) {
+            double k = reach.scale();
+            int bx = (int) Math.floor(226 + k * (target[0] - 226)) + reach.spread();
+            int by = (int) Math.floor(90 + k * (target[1] - 90)) + 9 * frame.extra();
+            engine.click(client.player, clickAt(host.body(client.id), bx, by));
+            check(host.messages.getLast().equals(target[2] == 0 ? "high" : "low"), "reach-up and canvas clicks zoom alike");
+        }
+        engine.close(client.player);
+        engine.open(owner.plugin, client.player, "n", Map.of(), a -> {}, c -> {});
+        var native_ = MenuZoom.of(frame, MAPPING, cache.read().pages().get("n"));
+        check(host.closes.getLast() == MenuEngine.Close.NATIVE && native_.zoomed()
+                && plain.serialize(host.body(client.id)).split("\n", -1).length == frame.rows() - 2,
+            "a native-close page zooms above its footer");
+        engine.click(client.player, clickAt(host.body(client.id), 226 + native_.spread(),
+            (int) Math.floor(90 + native_.scale() * (150 - 90)) + 9 * frame.extra()));
+        check(host.messages.getLast().equals("native"), "a zoomed native-close page keeps its low click");
+        engine.close(client.player);
+
+        host.zoom = false;
+        engine.open(owner.plugin, client.player, "z", Map.of(), a -> {}, c -> {});
+        check(host.bodyWidths.get(client.id) == HitSurface.BODY_WIDTH, "zoom off keeps the 462 body");
+        engine.click(client.player, clickAt(host.body(client.id), 40, 25 + 9 * frame.extra()));
+        check(host.messages.getLast().equals("b00"), "zoom off keeps canvas clicks in place");
+        engine.close(client.player);
+        host.zoom = true;
+        align.save(client.id, MAPPING, Calibration.Frame.of(540, Calibration.Frame.MARGIN, 0));
+        host.pad = 0;
+        engine.open(owner.plugin, client.player, "z", Map.of(), a -> {}, c -> {});
+        check(host.bodyWidths.get(client.id) == HitSurface.BODY_WIDTH, "an unpadded client is not zoomed");
+        engine.close(client.player);
+        host.pad = Calibration.PAD;
+        align.save(client.id, MAPPING);
+        engine.open(owner.plugin, client.player, "z", Map.of(), a -> {}, c -> {});
+        check(host.bodyWidths.get(client.id) == HitSurface.BODY_WIDTH, "an old fixed-body calibration is not zoomed");
+        engine.close(client.player);
+
+        Client modded = new Client();
+        engine.client(modded.player, ClientMods.report(960, 540));
+        engine.open(owner.plugin, modded.player, "z", Map.of(), a -> {}, c -> {});
+        var modZoom = MenuZoom.of(Calibration.Frame.of(540), ClientMods.MAPPING, page);
+        check(modZoom.zoomed() && host.bodyWidths.get(modded.id) == modZoom.bodyWidth(), "client-mod players zoom too");
+        int bx = (int) Math.floor(226 + modZoom.scale() * (40 - 226)) + modZoom.spread();
+        int by = (int) Math.floor(90 + modZoom.scale() * (25 - 90)) + 9 * Calibration.Frame.of(540).extra();
+        engine.click(modded.player, clickAt(host.body(modded.id), bx, by));
+        check(host.messages.getLast().equals("b00"), "a zoomed mod menu is clickable where the mod draws it");
+        engine.close(modded.player);
+        Files.createDirectories(Path.of("build/native-evidence"));
+        JsonObject zoomJson = new JsonObject();
+        zoomJson.add("bodies", fixtures);
+        JsonObject spreads = new JsonObject();
+        for (int screen = 238; screen <= 1500; screen++) spreads.addProperty(Integer.toString(screen), MenuZoom.spread(screen));
+        zoomJson.add("spreads", spreads);
+        Files.writeString(Path.of("build/native-evidence/zoom-bodies.json"), zoomJson.toString());
+        System.out.println("Zoom: 540 high → x" + MenuZoom.of(frame, MAPPING, page).scale() + " in a "
+            + MenuZoom.of(frame, MAPPING, page).bodyWidth() + "-wide body; reach-up 90 page x" + reach.scale());
     }
 
     private static void clientMods() throws Exception {
@@ -6460,6 +6646,8 @@ public final class MenuChecks {
         int hides, begins, ends, clicks = 3;
         boolean corner = true, failShow, lookAllowed, escapeFooter;
         String notice = "";
+        boolean zoom;
+        public boolean zoom() { return zoom; }
         int pad = Calibration.PAD;
         boolean enhanced = true;
         public int dialogPad(UUID player) { return pad; }
