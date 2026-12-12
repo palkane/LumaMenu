@@ -32,6 +32,7 @@ pages:
 - 文件字段：`format`、`id`、`title`、`permission`、`theme`、`look-down`、`corner-close`、`close-with-escape`、`reach-up`、`on-open`、`on-close`、`area`、`cinematic`、`session`、`data`、`forms`、`collections`、`entries`、`messages`、`samples`、`characters`、`pages`。
 - 页面字段：`title`、`permission`、`elements`、`grids`、`motion`、`area`、`reach-up`、`look-down`、`corner-close`、`close-with-escape`、`on-open`、`on-close`、`cinematic`。页面没写的取文件级的值（`elements`、`grids`、`motion` 只在页面上写）。
 - 不写 `theme:` 时布局跟随玩家主题，每个主题各编译一份。
+- 按钮点击声用页面所画主题的 `click-sound`：写了 `theme:` 的布局用该主题；各主题外观相同的页面不另编译，用默认主题，不随玩家选择变化。
 - 用 YAML 锚点（`frame: &frame {...}` / `frame: *frame`）在页面之间复用元素。
 - 旧格式文件用 `tools/convert_format4.py` 和 `tools/convert_motion.py` 一次性转换（需要 `ruamel.yaml`）。
 

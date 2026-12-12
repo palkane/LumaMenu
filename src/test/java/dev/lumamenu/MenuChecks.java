@@ -2464,9 +2464,17 @@ public final class MenuChecks {
                   loud: {button: L, look: theme, size: [40, 20], at: [300, 70], click: ['sound: entity.cat.ambient', 'say: l']}
             """);
         Files.writeString(layouts.resolve("fixed.yml"), "format: 4\nid: fixed\ntheme: rift\npages:\n  fixed:\n    elements: {t: {text: x, at: [226, 90]}}\n");
+        Files.writeString(layouts.resolve("book.yml"), "format: 4\nid: book\ntheme: parchment\npages:\n  book:\n"
+            + "    elements: {b: {button: B, size: [40, 20], at: [226, 70], click: 'say: b'}}\n");
+        Files.writeString(layouts.resolve("loose.yml"), "format: 4\nid: loose\npages:\n  loose:\n"
+            + "    elements: {b: {button: B, size: [40, 20], at: [226, 70], click: 'say: b'}}\n");
         var pages = Layouts.load(layouts);
-        check(pages.containsKey("main~parchment") && !pages.containsKey("fixed~parchment") && !pages.containsKey("main~rift"),
-            "layouts that follow players get a copy per other theme; pinned layouts do not");
+        check(pages.containsKey("main~parchment") && !pages.containsKey("fixed~parchment") && !pages.containsKey("main~rift")
+            && !pages.containsKey("loose~parchment"),
+            "layouts that follow players get a copy per other theme; pinned layouts and theme-free pages do not");
+        check(pages.get("main~parchment").theme().equals("parchment") && pages.get("main").theme().equals("rift")
+            && pages.get("book").theme().equals("parchment") && pages.get("loose").theme().equals("rift"),
+            "each page records the theme it was compiled in");
         check(pages.get("main~parchment").visuals().stream().anyMatch(v -> v.id().equals("panel/fill") && v.color() == 0xF4EAD3)
             && pages.get("main").visuals().stream().anyMatch(v -> v.id().equals("panel/fill") && v.color() == 0xF8F6FD),
             "each copy is compiled in its own theme");
@@ -2532,6 +2540,18 @@ public final class MenuChecks {
         check(engine.refresh(client.player) && sent.stream().noneMatch(WrapperPlayServerSpawnEntity.class::isInstance),
             "refresh sends only changes and respawns nothing");
         engine.close(client.player);
+        engine.open(owner.plugin, client.player, "loose", Map.of(), a -> {}, c -> {});
+        engine.click(client.player, clickAt(host.body(client.id), 226, 70));
+        check(host.sounds.getLast().equals("block.amethyst_block.step-0.8-1.2"),
+            "a page that looks the same in every theme clicks in the default theme, not the player's");
+        engine.close(client.player);
+        engine.theme(client.player, "rift");
+        engine.open(owner.plugin, client.player, "book", Map.of(), a -> {}, c -> {});
+        engine.click(client.player, clickAt(host.body(client.id), 226, 70));
+        check(host.sounds.getLast().equals("item.book.page_turn-0.8-1"),
+            "a pinned layout clicks in its own theme, not the player's");
+        engine.close(client.player);
+        engine.theme(client.player, "parchment");
         var again = new MenuEngine(owner.plugin, host, renderer, align, cache, cache.read(),
             new RenderPreferences(dir.resolve("render-modes.properties")));
         again.themes(Themes.load(dir.resolve("themes.yml")), new ThemeChoices(dir.resolve("player-themes.properties")));

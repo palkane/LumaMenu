@@ -11,6 +11,8 @@
 # button-text: text color of normal buttons and unselected tabs; text when unset.
 # click-sound: sound played when menu buttons are clicked, in the format of the layout action sound:
 # (soundID[-volume[-pitch]]); not repeated when the button has its own sound: action; empty for silence.
+#   It is the sound of the theme the page is drawn in: a layout with theme: uses that theme, and pages that
+#   look the same in every theme use the default theme, whatever the player chose.
 # corner: path prefix under images/; panel corners use <prefix>-tl/-tr/-bl/-br.png, nothing when empty;
 # corner-size is their displayed size (units).
 default: vanilla

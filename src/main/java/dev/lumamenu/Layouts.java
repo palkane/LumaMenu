@@ -303,9 +303,11 @@ final class Layouts {
                 String file, Map<String, Variable> variables, Map<String, String> state,
                 List<Grid> grids, Map<String, Entry> entries, Map<String, Collection> collections,
                 Map<String, String> messages, List<Move> moves, Map<String, Form> forms, Boolean escape,
-                Cinematic cinematic, Animations.Motion motion) {
+                Cinematic cinematic, Animations.Motion motion, String theme) {
         Page {
             motion = motion == null ? Animations.Motion.NONE : motion;
+            // The theme the page was compiled in; empty (caches written before it) stands for the default.
+            theme = theme == null ? "" : theme;
             // Caches written before chat forms have none.
             forms = forms == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(forms));
             // Caches written before offset variables have no moves.
@@ -359,7 +361,7 @@ final class Layouts {
              boolean lookDown, Boolean cornerClose, List<String> openEvents, List<String> closeEvents, String file) {
             this(id, title, permission, visuals, controls, regions, surface, surfaceOriginX, surfaceOriginY,
                 surfaceWidth, surfaceHeight, surfaceRows, surfaceAdvance, bodyWidth, chrome, lookDown,
-                cornerClose, openEvents, closeEvents, file, null, null, null, null, null, null, null, null, null, null, null);
+                cornerClose, openEvents, closeEvents, file, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         String message(String key) { return messages.getOrDefault(key, key); }
         /**
@@ -412,7 +414,7 @@ final class Layouts {
                 surfaceOriginX, surfaceOriginY, surfaceWidth, surfaceHeight, surfaceRows, surfaceAdvance, bodyWidth,
                 HitSurface.chrome(nextRegions, surfaceOriginX, surfaceOriginY, surfaceWidth, surfaceRows, chrome.row()),
                 lookDown, cornerClose, openEvents, closeEvents, file, variables, state, grids, entries,
-                collections, messages, moves, forms, escape, cinematic, motion);
+                collections, messages, moves, forms, escape, cinematic, motion, theme);
         }
         boolean cornerClose(boolean fallback) { return cornerClose == null ? fallback : cornerClose; }
         /** State keys, shared by every page of one layout file during a session. */
@@ -868,7 +870,8 @@ final class Layouts {
                 java.util.stream.Stream.concat(openEvents.stream(), closeEvents.stream()).toList(), template.variables(),
                 template, grids, moves),
             template.state(), grids, usesEntries(grids, controls) ? template.entries() : Map.of(), template.collections(),
-            template.messages(), moves, template.forms(), (Boolean) escape, cinematic(source, root), motion);
+            template.messages(), moves, template.forms(), (Boolean) escape, cinematic(source, root), motion,
+            catalog.theme().name());
         Animations.check(page);
         return page;
     }

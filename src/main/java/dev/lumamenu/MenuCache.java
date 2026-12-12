@@ -292,7 +292,9 @@ final class MenuCache {
         return new Layouts.Page(page.id(), page.title(), page.permission(), visuals, page.controls(), page.regions(),
             page.surface(), page.surfaceOriginX(), page.surfaceOriginY(), page.surfaceWidth(), page.surfaceHeight(),
             page.surfaceRows(), page.surfaceAdvance(), page.bodyWidth(), page.chrome(), page.lookDown(),
-            page.cornerClose(), page.openEvents(), page.closeEvents(), page.file());
+            page.cornerClose(), page.openEvents(), page.closeEvents(), page.file(), page.variables(), page.state(),
+            page.grids(), page.entries(), page.collections(), page.messages(), page.moves(), page.forms(), page.escape(),
+            page.cinematic(), page.motion(), page.theme());
     }
 
     boolean exists() { return Files.isRegularFile(file); }

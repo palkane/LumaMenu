@@ -6,6 +6,7 @@
 #   card-light 信息卡下、右边线（凹陷感），panel-inset 面板内 3 单位处的内框线，header-gem 标题栏线中央的小方块，card-stripe 信息卡左侧 2 单位竖条。
 # button-text：普通按钮与未选中标签的文字色，不写则同 text。
 # click-sound：点击菜单按钮时播放的声音，格式同布局动作 sound:（声音ID[-音量[-音调]]）；按钮自己带 sound: 动作时不重复播放；留空为无声。
+#   用页面所画主题的声音：写了 theme: 的布局用该主题，各主题外观相同的页面用默认主题，不随玩家选择变化。
 # corner：images/ 下的路径前缀，面板四角依次用 <前缀>-tl/-tr/-bl/-br.png，空则不画角饰；corner-size 为显示边长（单位）。
 default: vanilla
 themes:

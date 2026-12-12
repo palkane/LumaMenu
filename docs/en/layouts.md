@@ -32,6 +32,7 @@ pages:
 - File keys: `format`, `id`, `title`, `permission`, `theme`, `look-down`, `corner-close`, `close-with-escape`, `reach-up`, `on-open`, `on-close`, `area`, `cinematic`, `session`, `data`, `forms`, `collections`, `entries`, `messages`, `samples`, `characters`, `pages`.
 - Page keys: `title`, `permission`, `elements`, `grids`, `motion`, `area`, `reach-up`, `look-down`, `corner-close`, `close-with-escape`, `on-open`, `on-close`, `cinematic`. A page takes the file's value for any key it leaves out (`elements`, `grids` and `motion` exist on pages only).
 - Without `theme:` a layout follows the player's theme and is compiled once per theme.
+- Buttons click with the `click-sound` of the theme the page is drawn in: a layout's `theme:` when it names one; pages that look the same in every theme are not compiled again and use the default theme, whatever the player chose.
 - YAML anchors (`frame: &frame {...}` / `frame: *frame`) reuse elements across pages.
 - Older files convert once with `tools/convert_format4.py` and `tools/convert_motion.py` (they need `ruamel.yaml`).
 

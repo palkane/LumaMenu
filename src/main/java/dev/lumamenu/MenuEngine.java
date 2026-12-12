@@ -279,16 +279,15 @@ final class MenuEngine implements LumaMenuApi {
         return session == null || session.page == null ? "" : shown(session);
     }
     /**
-     * The click sound of the theme the shown page was drawn in (its themed copy, else the player's theme), unless the
-     * control plays its own {@code sound:} action.
+     * The click sound of the theme the shown page was compiled in, unless the control plays its own {@code sound:}
+     * action: a themed copy's theme, a pinned layout's {@code theme:}, else the default. Pages that look the same in
+     * every theme have no copies, so the player's choice changes their sound no more than their look.
      */
     private void clickSound(Session session, Layouts.Control control) {
         for (String action : control.actions()) if (action.trim().startsWith("sound:")) return;
         for (String action : control.doubleActions()) if (action.trim().startsWith("sound:")) return;
-        String shown = shown(session);
-        int at = shown.indexOf(Themes.VARIANT);
-        String theme = at >= 0 ? shown.substring(at + 1) : themes.effective(themeChoices.get(session.player.getUniqueId()));
-        String sound = themes.get(theme).clickSound();
+        Layouts.Page page = compiled.pages().get(shown(session));
+        String sound = themes.get(themes.effective(page == null ? null : page.theme())).clickSound();
         if (!sound.isEmpty()) host.sound(session.player, sound);
     }
     /**
