@@ -29,6 +29,8 @@ Text widths are computed with 26.3's font. 1.21.6–1.21.10 and 26.2 differ on a
 3. Merge `resourcepack/lumamenu-26.3.zip` into the resource pack your players download (see below) and publish it.
 4. Join, accept the pack, and run `/lumamenu open`. The first time, you are asked to calibrate.
 
+Initial calibration defaults to two clicks at the top left, then two at the bottom right (four total). After a resize or GUI scale change, click the notice to switch presets or choose quick calibration and click two cross centres. This assumes an unchanged FOV and updates only the active preset without renaming it. Switch range if the cross is outside the probe. For a changed FOV, use `/lumamenu calibrate` for full calibration.
+
 ## Resource pack
 
 The pack holds the click-area fonts, image models and a few core shaders (`gui`, `text`, `item`, `entity`, `position_color`, `position_tex_color`, `glint`). The base directory carries the 26.3 shaders; for older clients, overlays chosen by resource-pack format put back that version's vanilla shaders and add ports of the crosshair, the screen-change notice, the focus outline, the hidden footer button and the no-blur pass (`pack.mcmeta` writes both the old and the new format fields). Your pack merger must keep the overlay directories and the `overlays` section of `pack.mcmeta`, or older clients load the 26.3 shaders and fail. Re-export and re-merge whenever you add images or change pack-related options (`hide-warning`, `background-blur`, `hide-focus-outline`, `escape-footer`, `replace-crosshair`, `resource-namespace`) or first update to a version with `zoom`; `/lumamenu reload` and `/lumamenu export` rewrite the zip.
@@ -45,7 +47,7 @@ Shader packs (Iris/OptiFine) replace core shaders. The default **compatible** mo
 
 ## Calibration
 
-The server cannot read a player's window size, GUI scale or FOV, so players without the client mod calibrate once: click the centre of a cross in each corner (3 clicks per corner by default). Afterwards a check page (`calibration-check`) shows the real click areas.
+The server cannot read a player's window size, GUI scale or FOV, so players without the client mod calibrate once: click the centre of the top-left cross twice, then the bottom-right cross twice by default. Afterwards a check page (`calibration-check`) shows the real click areas.
 
 - Each player can keep up to 5 presets (`/lumamenu calibrate`) and switch when they change window size, GUI scale or FOV.
 - When the GUI height no longer matches the calibration, the first line of the menu shows `screen-change-notice`. FOV changes cannot be detected.

@@ -104,7 +104,8 @@ final class MenuEngine implements LumaMenuApi {
         /** Clicks per calibration corner: 2, 3 or 4 ({@code calibration-clicks}). */
         default int calibrationClicks() { return Calibration.DEFAULT_CLICKS; }
         /**
-         * Native list of the player's calibration presets: one button per label (index into the labels) with rename
+         * Native list of the player's calibration presets. The adjustment picker only switches or updates the active
+         * preset. The management view has one button per label (index into the labels) with rename
          * and delete buttons beside it, then "new preset" when {@code canAdd}; close and Esc cancel. {@code chosen}
          * runs once, on the server thread.
          */
@@ -117,8 +118,10 @@ final class MenuEngine implements LumaMenuApi {
         CORNER, NATIVE, HIDDEN;
         boolean footer() { return this != CORNER; }
     }
-    record PresetView(List<String> labels, boolean canAdd) {}
-    enum PresetAction { USE, RENAME, DELETE, ADD, CANCEL }
+    record PresetView(List<String> labels, boolean canAdd, String adjust) {
+        PresetView(List<String> labels, boolean canAdd) { this(labels, canAdd, null); }
+    }
+    enum PresetAction { USE, RENAME, DELETE, ADD, CANCEL, QUICK }
     record PresetChoice(PresetAction action, int index) {}
     /** A form as shown: texts already expanded. */
     record FormView(String title, String submit, String cancel, List<Input> inputs) {}
@@ -731,7 +734,8 @@ final class MenuEngine implements LumaMenuApi {
             throw error;
         }
         int clicks = session.attempt.clicks();
-        host.message(player, Messages.tr("menu-engine.027", clicks, 4 * clicks));
+        host.message(player, session.attempt.diagonal() ? Messages.tr("calibration.diagonal")
+            : Messages.tr("menu-engine.027", clicks, 4 * clicks));
     }
     /** Built-in page shown after a calibration, with the hit areas tinted (layouts/calibration-check.yml). */
     static final String CHECK_PAGE = "calibration-check";
@@ -935,8 +939,8 @@ final class MenuEngine implements LumaMenuApi {
             : List.<HitSurface.Lift>of();
         // The client mod reports every GUI size change itself; old fixed-body calibrations carry no height to compare.
         String noticeText = host.screenNotice();
-        var notice = noticeText.isEmpty() || frame.screen() == 0 || clients.screen(id) != null
-            ? null : HitSurface.notice(noticeText, frame, lineAdvance);
+        boolean offerAdjustment = !noticeText.isEmpty() && frame.screen() != 0 && clients.screen(id) == null
+            && !CHECK_PAGE.equals(session.page);
         Component title = Component.text(debug.contains(id) ? displays.debugCounts(prepared, values) : " ");
         java.util.function.Function<ActionTokens.Page, Shown> build = actions -> {
             Map<Integer, ClickEvent> clicks = new HashMap<>();
@@ -957,6 +961,8 @@ final class MenuEngine implements LumaMenuApi {
                     page.surfaceAdvance(), HitSurface.ADVANCE, chrome ? hit.chrome() : null, exit, overlay)
                 : HitSurface.bind(surface, lifts, clicks, tips, allowed, 0, rows, 0, lineAdvance, lineAdvance,
                     chrome ? hit.chrome() : null, exit, overlay);
+            Component notice = !offerAdjustment ? null : HitSurface.notice(noticeText, frame, lineAdvance,
+                actions.bind(() -> adjust(session)));
             Component body = HitSurface.frame(lines, originY, from, rows, lineAdvance, close.footer(), frame, notice);
             return new Shown(actions, body, exit, close, escape, title);
         };
@@ -1342,6 +1348,71 @@ final class MenuEngine implements LumaMenuApi {
         }
     }
 
+    private void adjust(Session session) {
+        session.check();
+        Player player = session.player;
+        UUID id = player.getUniqueId();
+        if (session.busy || clients.screen(id) != null) { present(session, false); return; }
+        var store = calibration.presets();
+        var shown = store.list(id);
+        int slot = store.active(id);
+        var active = shown.stream().filter(p -> p.slot() == slot && p.frame().screen() > 0
+            && p.frame().pad() == host.dialogPad(id)).findFirst().orElse(null);
+        if (shown.isEmpty()) { presets(player, null); return; }
+        session.suspend();
+        Object identity = new Object();
+        session.form = identity;
+        session.respawn = true;
+        var labels = shown.stream().map(p -> label(p, p.slot() == slot)).toList();
+        host.presets(player, new PresetView(labels, false, active == null ? "" : active.name()),
+            choice -> guarded(player, () -> {
+                if (!session.active() || !session.suspended || session.form != identity) return;
+                session.form = null;
+                if (clients.screen(id) != null) { resume(session); return; }
+                if (choice.action() == PresetAction.QUICK && active != null) {
+                    session.adjusting = active;
+                    session.attempt = Calibration.Attempt.quick(active);
+                    presentCalibration(session);
+                    return;
+                }
+                if (choice.action() == PresetAction.USE && choice.index() >= 0 && choice.index() < shown.size()) {
+                    var picked = shown.get(choice.index());
+                    if (!store.list(id).contains(picked)) host.message(player, Messages.tr("menu-engine.031"));
+                    else if (picked.frame().pad() != host.dialogPad(id)) host.message(player, Messages.tr("menu-engine.049", picked.name()));
+                    else try { use(player, picked); }
+                    catch (IOException error) { throw new IllegalStateException(Messages.tr("menu-engine.028"), error); }
+                }
+                resume(session);
+            }));
+    }
+
+    private void finishAdjustment(Session session, Calibration.Result result) {
+        var previous = session.adjusting;
+        var player = session.player;
+        UUID id = player.getUniqueId();
+        session.attempt = null;
+        session.adjusting = null;
+        session.notice = null;
+        if (result != null) {
+            var store = calibration.presets();
+            try {
+                if (!store.replaceActive(id, previous, result)) host.message(player, Messages.tr("menu-engine.031"));
+                else {
+                    try { calibration.save(id, result.mapping(), result.frame()); }
+                    catch (IOException failure) {
+                        store.replaceActive(id, new CalibrationPresets.Preset(previous.slot(), previous.name(),
+                            result.mapping(), result.frame()), new Calibration.Result(previous.mapping(), previous.frame()));
+                        throw failure;
+                    }
+                    profile(player);
+                    host.message(player, Messages.tr("calibration.quick.saved", previous.name()));
+                }
+            } catch (IOException error) { throw new IllegalStateException(Messages.tr("menu-engine.013"), error); }
+        }
+        session.respawn = true;
+        resume(session);
+    }
+
     private void presentCalibration(Session session) {
         session.check();
         ActionTokens.Page actions = new ActionTokens.Page();
@@ -1353,6 +1424,11 @@ final class MenuEngine implements LumaMenuApi {
                 int corner = before.targetIndex();
                 try { session.attempt.choose(box); }
                 catch (Calibration.Rejected rejected) {
+                    if (before.quick()) {
+                        host.message(session.player, Messages.tr("calibration.quick.retry"));
+                        finishAdjustment(session, null);
+                        return;
+                    }
                     // A click that does not fit the others (usually a slip) only repeats this corner; a second
                     // rejection in a row starts over, since an earlier corner may be the wrong one.
                     session.attempt = session.rejected ? before.restart() : before.restartCorner();
@@ -1365,6 +1441,7 @@ final class MenuEngine implements LumaMenuApi {
                 if (session.attempt.complete() || session.attempt.targetIndex() != corner) session.rejected = false;
                 session.notice = null;
                 if (session.attempt.complete()) {
+                    if (session.attempt.quick()) { finishAdjustment(session, session.attempt.settled()); return; }
                     String name;
                     int slot;
                     try {
@@ -1391,7 +1468,10 @@ final class MenuEngine implements LumaMenuApi {
             }), Messages.tr("menu-engine.011", session.attempt.label())));
         displays.calibration(session.player, session.attempt);
         session.escape = false;
-        ClickEvent exit = actions.bind(session::close);
+        ClickEvent exit = actions.bind(() -> {
+            if (session.adjusting != null) finishAdjustment(session, null);
+            else session.close();
+        });
         ClickEvent range = session.attempt.canChangeRange() ? actions.bind(() -> {
             session.check();
             session.attempt.changeRange();
@@ -1407,8 +1487,7 @@ final class MenuEngine implements LumaMenuApi {
         tokens.publish(session.player.getUniqueId(), actions);
         stamps.put(session.player.getUniqueId(), new Stamp(session.id, actions.nonce, ++presentations));
         session.shown = null;
-        // Calibration has no Dialog "×" and no Esc: it ends by finishing, or by the usual teleport/damage/quit cleanup.
-        host.show(session.player, HitSurface.body(hits, null, debug.contains(session.player.getUniqueId()),
+        host.show(session.player, HitSurface.body(hits, session.adjusting == null ? null : exit, debug.contains(session.player.getUniqueId()),
                 session.attempt.rows(), range, session.attempt.rangeLabel(), undo, !session.attempt.leftTarget()),
             exit, HitSurface.BODY_WIDTH, Close.CORNER, false, calibrationTitle(session));
     }
@@ -1698,6 +1777,7 @@ final class MenuEngine implements LumaMenuApi {
         boolean busy;
         String page;
         Calibration.Attempt attempt;
+        CalibrationPresets.Preset adjusting;
         /** Calibration: the last click was rejected (the next rejection starts over) and what to tell about it. */
         boolean rejected;
         String notice;

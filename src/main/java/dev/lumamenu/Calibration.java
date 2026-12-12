@@ -5,11 +5,11 @@ import java.nio.file.*;
 import java.util.*;
 
 /**
- * Four corner targets determine one scale and the axis offset; units are GUI pixels.
+ * Two diagonal or four corner targets determine one scale and the axis offset; units are GUI pixels.
  *
- * <p>The top corners are measured on a short probe body that every screen at least 236 high keeps at the Dialog's
+ * <p>The upper targets are measured on a short probe body that every screen at least 236 high keeps at the Dialog's
  * preferred Y (header 33 + 30), so its rows sit at a known GUI height; on a taller GUI the player picks a range whose
- * first corner lands on it ({@link Attempt#RANGES}). The bottom corners on a bottom-pinned body then give the GUI height.
+ * first corner lands on it ({@link Attempt#RANGES}). The lower targets on a bottom-pinned body then give the GUI height.
  * Each player gets a body that fills the screen down to the bottom margin without scrolling
  * ({@link Frame}).
  */
@@ -21,7 +21,7 @@ final class Calibration {
      * so 1 is as fine as it gets: a fourth click adds no precision.
      */
     static final Map<Integer, int[]> STEPS = Map.of(2, new int[]{27, 3}, 3, new int[]{32, 8, 1}, 4, new int[]{32, 8, 2, 1});
-    static final int DEFAULT_CLICKS = 3;
+    static final int DEFAULT_CLICKS = 2;
     /** Cells across a refinement grid; 10x10 stays inside the Dialog body budget. */
     static final int REFINE_CELLS = 10;
     static final int PROBE_ROWS = 16, PROBE_HEIGHT = PROBE_ROWS * 9;
@@ -137,7 +137,7 @@ final class Calibration {
     }
 
     /**
-     * Four corners, three refinement clicks each, nothing at the centre (the crosshair hides a target there). The top
+     * Two diagonal corners or four fine-mode corners, nothing at the centre (the crosshair hides a target there). The top
      * two are measured on the probe, whose fixed Y gives a rough screen height; the bottom two on a tall body built for
      * that guess and pinned to the bottom, so where they land gives the exact height. All four X fit one scale (GUI
      * pixels are square), the bottom pair fixes the frame offset directly.
@@ -162,6 +162,15 @@ final class Calibration {
             new Point(-.185, -.616), new Point(-.296, -.986), new Point(-.405, -1.35));
 
         private final int[] steps;
+        private final double previousRatio;
+        private int quickRange;
+        boolean quick() { return previousRatio > 0; }
+        boolean diagonal() { return steps.length == 2; }
+        static Attempt quick(CalibrationPresets.Preset preset) {
+            int screen = preset.frame().screen();
+            if (screen == 0) throw new Rejected();
+            return new Attempt(2, preset.frame().pad(), preset.mapping().sx() / screen);
+        }
         /** Dialog body padding of the client being measured (see {@link #PAD}). */
         private final int pad;
         private final List<Point> samples = new ArrayList<>();
@@ -180,7 +189,10 @@ final class Calibration {
         /** {@code clicks} per corner: 2, 3 or 4 (see {@link #STEPS}). */
         Attempt(int clicks) { this(clicks, PAD); }
         /** {@code pad}: the client's Dialog body padding, 4 or 0 ({@link ClientVersions#pad}). */
-        Attempt(int clicks, int pad) {
+        Attempt(int clicks, int pad) { this(clicks, pad, 0); }
+        private Attempt(int clicks, int pad, double previousRatio) {
+            this.previousRatio = previousRatio;
+            if (quick()) targets.set(0, quickTarget());
             steps = STEPS.get(clicks);
             if (steps == null) throw new IllegalArgumentException(Messages.tr("calibration.009"));
             if (pad != PAD && pad != 0) throw new IllegalArgumentException(Messages.tr("calibration.013"));
@@ -190,16 +202,21 @@ final class Calibration {
         int clicks() { return steps.length; }
         private boolean bottom() { return candidate != null; }
         int targetIndex() { return samples.size(); }
-        int step() { return steps[round]; }
-        float markerScale() { return .004f / (1 << Math.min(round, 2)); }
+        int step() { return diagonal() && bottom() ? (round == 0 ? 8 : 1) : steps[round]; }
+        float markerScale() { return quick() ? (float) Math.min(.004, .9 / (previousRatio * (bottom() ? guess : 130 / fraction()))) : .004f / (1 << Math.min(round, 2)); }
         Point target() { return targets.get(targetIndex()); }
         /** Dialog body rows of the current step. */
         int rows() { return bottom() ? tallRows : PROBE_ROWS; }
         boolean complete() { return complete; }
         boolean canChangeRange() { return !complete && samples.isEmpty() && round == 0; }
-        String rangeLabel() { return range == 0 ? Messages.tr("calibration.008") : (range + 1) + "/" + RANGES.size(); }
+        String rangeLabel() { return quick() ? (quickRange + 1) + "/4" : range == 0 ? Messages.tr("calibration.008") : (range + 1) + "/" + RANGES.size(); }
         void changeRange() {
             if (!canChangeRange()) throw new IllegalStateException(Messages.tr("calibration.007"));
+            if (quick()) {
+                quickRange = (quickRange + 1) % 4;
+                targets.set(0, quickTarget());
+                return;
+            }
             range = (range + 1) % RANGES.size();
             targets.set(0, RANGES.get(range));
         }
@@ -215,7 +232,8 @@ final class Calibration {
         Attempt restart() { return replay(0); }
         /** A fresh attempt fed the first {@code keep} cells again: choosing is deterministic, so it lands where this one was. */
         private Attempt replay(int keep) {
-            Attempt next = new Attempt(steps.length, pad);
+            Attempt next = new Attempt(steps.length, pad, previousRatio);
+            for (int i = 0; i < quickRange; i++) next.changeRange();
             for (int i = 0; i < range; i++) next.changeRange();
             for (Box cell : chosen.subList(0, keep)) next.choose(cell);
             return next;
@@ -232,10 +250,13 @@ final class Calibration {
             return settled;
         }
         String label() {
+            if (quick()) return Messages.tr("calibration.quick.step", targetIndex() + 1);
+            if (diagonal()) return Messages.tr("calibration.corner." + (bottom() ? 3 : 0)) + " · " + (2 * targetIndex() + round + 1) + "/4";
             return Messages.tr("calibration.corner." + targetIndex()) + " · " + (targetIndex() + 1) + "/4 · " + (round + 1) + "/" + steps.length;
         }
         List<Box> cells() {
             if (complete) return List.of();
+            if (quick()) return quickCells();
             List<Box> cells = new ArrayList<>();
             for (int y = area.y; y < area.y + area.height; y += step())
                 for (int x = area.x; x < area.x + area.width; x += step())
@@ -247,14 +268,19 @@ final class Calibration {
             if (complete || !cells().contains(cell)) throw new IllegalStateException(Messages.tr("calibration.005"));
             if (round == 0) cornerStart = chosen.size();
             chosen.add(cell);
-            if (round < steps.length - 1) {
+            if (!quick() && round < steps.length - 1) {
                 if (round == 0) bounds = area;
-                area = widen(cell, steps[round + 1]);
+                area = widen(cell, diagonal() && bottom() ? 1 : steps[round + 1]);
                 round++;
                 return;
             }
             samples.add(cell.center());
             round = 0;
+            if (diagonal()) {
+                if (samples.size() == 1) startDiagonal();
+                else finishDiagonal();
+                return;
+            }
             switch (samples.size()) {
                 case 1 -> {
                     // The camera axis is within a few units of the body centre 226, so the first X gives the scale.
@@ -270,6 +296,78 @@ final class Calibration {
                 case 3 -> area = around(targets.get(3));
                 default -> measured();
             }
+        }
+        // At fixed FOV, scale / GUI height is constant. On the fixed probe the first target lands
+        // at (.5 * width - .8 * fraction * height, fraction * height); only the Y band must be encoded.
+        // The second is level with the camera on a bottom-pinned body: its Y independently gives height.
+        private double fraction() { return .35 / (1 << quickRange); }
+        private Point quickTarget() {
+            return new Point(-.8 * fraction() / previousRatio, (fraction() - .5) / previousRatio);
+        }
+        private List<Box> quickCells() {
+            List<Box> cells = new ArrayList<>();
+            if (!bottom()) {
+                for (int y = 0; y < PROBE_HEIGHT; y += 2) {
+                    int x = (int) Math.round(226.5 - .8 * (probeTop(pad) + y + 1));
+                    cells.add(new Box(x - 12, y, 24, 2));
+                }
+            } else {
+                int cx = (int) Math.round(candidate.ox + candidate.scale * target().x);
+                int cy = (int) Math.round(9 * tallRows + 9 + pad - guess * .5);
+                for (int y = cy - 5; y < cy + 5; y++)
+                    for (int x = cx - 15; x < cx + 15; x += 3) cells.add(new Box(x, y, 3, 1));
+            }
+            return List.copyOf(cells);
+        }
+        private void startDiagonal() {
+            Point first = samples.getFirst(), left = targets.getFirst();
+            double top = probeTop(pad) + first.y;
+            double scale = quick() ? previousRatio * top / fraction() : (226.5 - first.x) / -left.x;
+            if (scale < 10 || scale > 2050) throw new Rejected();
+            guess = (int) Math.round(quick() ? top / fraction() : 2 * (top - left.y * scale));
+            if (guess < 200 || guess > 4000) throw new Rejected();
+            candidate = new Fit(scale, 226.5, guess * .5 - probeTop(pad));
+            diagonalBody();
+        }
+        private void diagonalBody() {
+            tallRows = heightRows(guess, pad);
+            double side = Math.min(MAX_SIDE, (quick() ? 165 : SIDE_ROOM) / candidate.scale);
+            double down = quick() ? 0 : Math.min(.22, (guess * .5 - 42) / candidate.scale);
+            if (targets.size() > 1) targets.removeLast();
+            targets.add(new Point(side, down));
+            area = around(targets.getLast());
+        }
+        private void finishDiagonal() {
+            Point first = samples.getFirst(), last = samples.getLast();
+            Point a = targets.getFirst(), b = targets.getLast();
+            double scale = quick() ? (last.x - 226.5) / b.x : (last.x - first.x) / (b.x - a.x);
+            double ox = quick() ? 226.5 : first.x - scale * a.x;
+            if (Math.abs(ox - 226.5) > 4 || Math.abs(scale / candidate.scale - 1) > .15 || scale < 10 || scale > 2000)
+                throw new Rejected();
+            double top = probeTop(pad) + first.y - scale * a.y;
+            double low = last.y - scale * b.y;
+            int bottom = 9 * tallRows + 9 + pad;
+            int screen = (int) Math.round(quick() ? 2 * (bottom - low) : bottom + top - low);
+            if (screen < 200 || screen > 4000) throw new Rejected();
+            if (quick()) {
+                if (Math.abs(guess - screen) > 10 || Math.abs(scale / (previousRatio * screen) - 1) > .04
+                        || Math.abs(top - screen * .5) > 5) throw new Rejected();
+                scale = previousRatio * screen;
+            } else {
+                int bodyY = screen - 15 - 2 * pad - 9 * tallRows;
+                if (bodyY <= 35 || bodyY >= 60) {
+                    if (++tries >= HEIGHT_TRIES) throw new Rejected();
+                    guess = screen + (bodyY >= 60 ? 10 : -10);
+                    candidate = new Fit(scale, ox, top - probeTop(pad));
+                    samples.removeLast();
+                    diagonalBody();
+                    return;
+                }
+            }
+            candidate = new Fit(scale, ox, top - probeTop(pad));
+            Frame frame = Frame.of(screen, quick() ? Frame.MARGIN : 5, pad);
+            settled = new Result(new Mapping(scale, scale, ox, low + 180 - 9 * tallRows + 9 * frame.trail()), frame);
+            complete = true;
         }
         /**
          * The next grid: the chosen cell plus a margin of finer cells on every side, kept inside this corner's first
@@ -298,8 +396,9 @@ final class Calibration {
         private Box around(Point target) {
             double x = candidate.ox + candidate.scale * target.x;
             double y = probeTop(pad) + candidate.oy + candidate.scale * target.y - (guess - 9 - pad - 9 * tallRows);
-            int left = Math.clamp((long) Math.floor(x) - 48, 0, WIDTH - 1);
-            int right = Math.clamp((long) Math.floor(x) + 48, left + 1, WIDTH);
+            int radius = diagonal() ? 40 : 48;
+            int left = Math.clamp((long) Math.floor(x) - radius, 0, WIDTH - 1);
+            int right = Math.clamp((long) Math.floor(x) + radius, left + 1, WIDTH);
             int top = Math.clamp((long) Math.floor(y) - 40, 0, 9 * tallRows - 1);
             int bottom = Math.clamp((long) Math.floor(y) + 40, top + 1, 9 * tallRows);
             return new Box(left, top, right - left, bottom - top);

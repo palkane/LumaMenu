@@ -29,6 +29,8 @@ LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给�
 3. 把 `resourcepack/lumamenu-26.3.zip` 合并进玩家下载的资源包（见下文）并发布。
 4. 进服接收资源包，执行 `/lumamenu open`。第一次会先要求定位。
 
+首次定位默认先点左上两次，再点右下两次，共四次。窗口或 GUI 缩放变化时，点击顶部的尺寸提示，可以直接切换已有档案，或点「直接校准」后依次点击两个十字中心。快速校准假设视野角度不变，成功后覆盖当前档案并保留名称，不会新建档案。十字不在可点范围内时可换范围；视野角度也变了请用 `/lumamenu calibrate` 完整定位。
+
 ## 资源包
 
 资源包里有点击区字体、图片模型和几个核心着色器（`gui`、`text`、`item`、`entity`、`position_color`、`position_tex_color`、`glint`）。基础目录是 26.3 的着色器；较旧的客户端由 overlay 按资源包格式换回各自版本的原版着色器，并带上准星、屏幕变化提示、焦点框、隐藏底栏按钮和去模糊的移植版本（`pack.mcmeta` 同时写新旧两套格式字段）。合包工具必须保留 overlay 目录和 `pack.mcmeta` 的 `overlays`，否则旧客户端会加载 26.3 的着色器而出错。增删图片或改了与资源包有关的选项（`hide-warning`、`background-blur`、`hide-focus-outline`、`escape-footer`、`replace-crosshair`、`resource-namespace`）或首次升级到带 `zoom` 的版本后，要重新导出并合包；`/lumamenu reload` 和 `/lumamenu export` 都会重写 zip。
@@ -45,7 +47,7 @@ LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给�
 
 ## 定位
 
-服务器读不到玩家的窗口大小、GUI 缩放和视野，所以没装客户端模组的玩家要定位一次：依次点四个角的十字中心（默认每角 3 次）。完成后打开检查页 `calibration-check`，显示实际点击区。
+服务器读不到玩家的窗口大小、GUI 缩放和视野，所以没装客户端模组的玩家要定位一次：默认只点左上和右下的十字中心（每角 2 次）。完成后打开检查页 `calibration-check`，显示实际点击区。
 
 - 每人最多保存 5 个预设（`/lumamenu calibrate`），换窗口大小、GUI 缩放或视野时切换。
 - GUI 高度与定位时不同时，菜单第一行显示 `screen-change-notice`。改视野检测不到。

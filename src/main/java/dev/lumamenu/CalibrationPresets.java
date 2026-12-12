@@ -75,6 +75,20 @@ final class CalibrationPresets {
         file.putAll(change);
     }
 
+    boolean replaceActive(UUID player, Preset expected, Calibration.Result next) throws IOException {
+        String slot = String.valueOf(expected.slot()), key = player + "." + slot;
+        String prefix = expected.name() + "\t";
+        String before = prefix + Calibration.encode(expected.mapping(), expected.frame());
+        boolean[] replaced = {false};
+        file.update(latest -> {
+            if (!slot.equals(latest.getProperty(player + ".active")) || !before.equals(latest.getProperty(key)))
+                return Map.of();
+            replaced[0] = true;
+            return Map.of(key, prefix + Calibration.encode(next.mapping(), next.frame()));
+        });
+        return replaced[0];
+    }
+
     void activate(UUID player, int slot) throws IOException {
         check(slot);
         file.put(player + ".active", String.valueOf(slot));

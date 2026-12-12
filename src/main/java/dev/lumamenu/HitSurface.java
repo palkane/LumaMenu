@@ -65,12 +65,15 @@ final class HitSurface {
     static Component notice(String text, Calibration.Frame frame) { return notice(text, frame, ADVANCE); }
     /** {@code advance}: the width of the body's lines (wider for a zoomed menu, see {@link MenuZoom}). */
     static Component notice(String text, Calibration.Frame frame, int advance) {
+        return notice(text, frame, advance, null);
+    }
+    static Component notice(String text, Calibration.Frame frame, int advance, ClickEvent adjust) {
         if (frame.screen() == 0) throw new IllegalArgumentException(Messages.tr("hit-surface.010"));
         boolean coarse = !frame.standard();
         int data = (0x80 | (coarse ? 0x40 : 0) | frame.screen() >> 8) << 8 | frame.screen() & 0xFF;
         int width = Math.round(TextLayout.measure(text)), left = Math.max(0, (advance - width) / 2);
         return Component.text().append(space(left))
-            .append(Component.text(text).font(Key.key("minecraft", "default"))
+            .append(Component.text(text).font(Key.key("minecraft", "default")).clickEvent(adjust)
                 .color(net.kyori.adventure.text.format.TextColor.color(NOTICE_TEXT << 16 | data))
                 .shadowColor(ShadowColor.shadowColor(0xFF000000 | NOTICE_SHADOW << 16 | data)))
             .append(space(-left - width)).build();

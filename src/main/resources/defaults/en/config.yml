@@ -38,11 +38,11 @@ background-blur: true
 
 # Screen change notice: for calibrated players without the client mod, when the current GUI height differs from the one
 # measured at calibration (window size or GUI scale changed), the first line of the menu body shows this text; when the
-# height matches, the resource pack text shader hides it, and it takes no click cells. The server cannot read the FOV,
+# height matches, the resource pack text shader hides it, but clicks can still open the preset list. The server cannot read the FOV,
 # so FOV changes are not detected. Single line of plain text, no color codes, no wider than the menu; "" turns it off.
 # Text colors #07xxxx/#06xxxx are reserved by this feature. Without this key the language file's notice.screen-change
 # is used. Run /lumamenu reload after changing it; the first time, rebuild the merged pack too.
-# screen-change-notice: "Screen size changed, menus may miss clicks; please recalibrate"
+# screen-change-notice: "Screen size changed. Click here to adjust"
 
 # Draw menus larger on taller GUIs (default on). The canvas is 452x180 GUI units, so at GUI scale 2 or less a menu is
 # small and small text loses strokes. A GUI H units high zooms menus by H/360 (a 1080p window at GUI scale 3 stays as
@@ -65,11 +65,8 @@ rotation-hit-step: 2
 # Run /lumamenu reload after changing it.
 calibrate-on-join: true
 
-# Clicks per corner while calibrating (2, 3 or 4). The cells shrink each time and the last cell size sets the precision:
-# 3 (32→8→1 units, default) is as precise as 4 (32→8→2→1), since the smallest click is 1 unit;
-# 2 (27→3) saves 4 clicks but the average error is about 2.7 times that of 3 (simulated: 0.95 vs 0.35 units on average,
-# at most 2.0 vs 0.8 in 95% of cases).
-calibration-clicks: 3
+# 2 (default): top left twice, bottom right twice. 3 or 4: fine calibration at all four corners.
+calibration-clicks: 2
 
 # Hide the experience bar and level while a menu is open (default on): packets to this player only make the client of a
 # survival/adventure player believe it is in creative. The server's game mode is unchanged; movement, falling, water and

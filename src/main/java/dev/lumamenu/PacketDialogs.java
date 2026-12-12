@@ -124,13 +124,20 @@ final class PacketDialogs {
         String id = UUID.randomUUID().toString();
         Map<String, Consumer<NBT>> choices = new HashMap<>();
         List<ActionButton> buttons = new ArrayList<>();
+        boolean adjust = view.adjust() != null;
+        if (adjust && !view.adjust().isEmpty()) {
+            choices.put("quick", payload -> chosen.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.QUICK, -1)));
+            buttons.add(button(Component.text(Messages.tr("calibration.quick.direct", view.adjust()), NamedTextColor.GOLD),
+                Component.text(Messages.tr("calibration.quick.hint")), 260, fixed(id, "quick")));
+        }
         for (int i = 0; i < view.labels().size(); i++) {
             int index = i;
             choices.put("use-" + i, payload -> chosen.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.USE, index)));
+            buttons.add(button(Component.text(view.labels().get(i)), Component.text(Messages.tr("luma-menu-plugin.019")),
+                adjust ? 260 : 200, fixed(id, "use-" + i)));
+            if (adjust) continue;
             choices.put("rename-" + i, payload -> chosen.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.RENAME, index)));
             choices.put("delete-" + i, payload -> chosen.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.DELETE, index)));
-            buttons.add(button(Component.text(view.labels().get(i)), Component.text(Messages.tr("luma-menu-plugin.019")),
-                200, fixed(id, "use-" + i)));
             buttons.add(button(Component.text(Messages.tr("luma-menu-plugin.068")), null, 50, fixed(id, "rename-" + i)));
             buttons.add(button(Component.text(Messages.tr("luma-menu-plugin.018"), NamedTextColor.RED), null, 50,
                 fixed(id, "delete-" + i)));
@@ -142,12 +149,12 @@ final class PacketDialogs {
         }
         choices.put("cancel", payload -> chosen.accept(new MenuEngine.PresetChoice(MenuEngine.PresetAction.CANCEL, -1)));
         var cancel = button(Component.text(Messages.tr("hit-surface.001")), null, 100, fixed(id, "cancel"));
-        String note = view.labels().isEmpty() ? Messages.tr("luma-menu-plugin.015")
+        String note = adjust ? Messages.tr("calibration.quick.prompt") : view.labels().isEmpty() ? Messages.tr("luma-menu-plugin.015")
             : Messages.tr("luma-menu-plugin.014", CalibrationPresets.MAX,
                 view.canAdd() ? Messages.tr("luma-menu-plugin.063") : Messages.tr("luma-menu-plugin.062"));
-        var common = new CommonDialogData(Component.text(Messages.tr("luma-menu-plugin.013")), null, true, false,
+        var common = new CommonDialogData(Component.text(Messages.tr(adjust ? "calibration.quick.title" : "luma-menu-plugin.013")), null, true, false,
             DialogAction.CLOSE, List.of(new PlainMessageDialogBody(new PlainMessage(Component.text(note), 260))), List.of());
-        open(player, id, choices, new MultiActionDialog(common, buttons, cancel, 3));
+        open(player, id, choices, new MultiActionDialog(common, buttons, cancel, adjust ? 1 : 3));
     }
 
     /**
