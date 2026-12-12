@@ -5634,6 +5634,38 @@ public final class MenuChecks {
         check(tiles[0] == 2 && tiles[1] == 3 && tiles[2] == 151 && tiles[3] == 200
             && bigImage.characters().codePoints().filter(c -> c < 0xF6000).count() == 6,
             "a picture over 256 pixels is split into equal tiles of at most 256");
+        check(wideImage.characters().codePointAt(0) == 0xF4000 && bigImage.characters().codePointAt(0) == 0xF4001
+            && catalog.resolve("mainmenu/square.png").characters().codePointAt(0) == 0xF4007,
+            "a new registry preserves the sorted path and tile order of an existing pack");
+        Path earlier = folder.resolve("0.png");
+        ImageIO.write(big, "png", earlier.toFile());
+        var inserted = ImageCatalog.scan(dir.resolve("images"));
+        for (var old : catalog.all()) check(inserted.resolve(old.source()).characters().equals(old.characters()),
+            "adding an earlier image does not invalidate compiled glyphs: " + old.source());
+        String added = inserted.resolve("mainmenu/0.png").characters();
+        Files.delete(earlier);
+        Path replacement = folder.resolve("1.png");
+        ImageIO.write(wide, "png", replacement.toFile());
+        var removed = ImageCatalog.scan(dir.resolve("images"));
+        check(removed.resolve("mainmenu/1.png").characters().codePointAt(0) == 0xF400E
+            && removed.resolve(bigImage.source()).characters().equals(bigImage.characters()),
+            "removed tiles stay reserved and unrelated glyphs stay in place");
+        Files.delete(replacement);
+        ImageIO.write(big, "png", earlier.toFile());
+        check(ImageCatalog.scan(dir.resolve("images")).resolve("mainmenu/0.png").characters().equals(added),
+            "a returning image recovers all of its tiles");
+        Files.delete(earlier);
+        var shared = dir.resolve("shared.properties");
+        var first = new ImageCatalog.Codes(shared, 1, 2);
+        var second = new ImageCatalog.Codes(shared, 1, 2);
+        first.assign(List.of("a"));
+        second.assign(List.of("b", "a"));
+        check(second.get("a").equals(first.get("a")) && second.get("b") == 2,
+            "a stale writer merges a peer's allocation under lock");
+        rejects(() -> first.assign(List.of("c")), "glyph exhaustion never spills into the spacing range");
+        check(new ImageCatalog.Codes(shared, 1, 2).all().equals(second.all()), "failed allocation leaves the table intact");
+        Files.writeString(shared, "a=1\nb=1\n");
+        rejects(() -> new ImageCatalog.Codes(shared, 1, 2), "duplicate glyphs cannot silently alias images");
         var bigGlyph = ImageCatalog.glyph(bigImage);
         check(!bigImage.centred() && bigGlyph.top() == 402 && bigGlyph.bottom() == 402 - 1200
             && bigGlyph.left() == -301 && bigGlyph.right() == 301,

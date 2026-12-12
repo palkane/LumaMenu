@@ -46,6 +46,7 @@ final class ImageCatalog {
     /** The 26.3 font atlas is 256x256: larger glyphs do not fit. */
     static final int GLYPH_LIMIT = 256;
     private static final int FIRST_GLYPH = 0xF4000, SPACES = 0xF6000, SPACE_RANGE = 0x1000;
+    static final String IMAGE_CODES = "image-glyphs.properties";
     /** CraftEngine pictures, keyed by texture in {@link #CODES}, append-only so a pack that players hold stays valid. */
     private static final int FIRST_SPRITE = 0x100000, LAST_SPRITE = 0x10FFFD;
     static final String CODES = "item-glyphs.properties";
@@ -79,48 +80,51 @@ final class ImageCatalog {
         this.codes = codes;
     }
 
-    /**
-     * Characters of CraftEngine textures, kept in {@link #CODES}: listed ones stay; a new texture takes the lowest free
-     * character, written under the shared lock so every server sharing the folder agrees. Append-only, so a pack
-     * players already hold keeps drawing every picture it had.
-     */
+    /** Append-only across servers: cached pages and already distributed packs must agree even after a removal. */
     static final class Codes {
         private final SharedProperties store;
+        private final int first, last;
         private final Map<String, Integer> codes = new java.util.concurrent.ConcurrentHashMap<>();
 
-        Codes(Path file) throws IOException {
-            store = new SharedProperties(file, "LumaMenu: font characters of CraftEngine textures (do not edit)", "glyphs");
+        Codes(Path file, int first, int last) throws IOException {
+            this.first = first;
+            this.last = last;
+            store = new SharedProperties(file, "LumaMenu: font characters (do not edit)", "glyphs");
             store.refresh();
-            read();
+            codes.putAll(read(store.properties()));
         }
-        private void read() {
-            for (String key : store.properties().stringPropertyNames())
-                try { codes.put(key, Integer.parseInt(store.properties().getProperty(key), 16)); }
-                catch (NumberFormatException ignored) {}
+        private Map<String, Integer> read(Properties current) {
+            Map<String, Integer> entries = new HashMap<>();
+            Set<Integer> taken = new HashSet<>();
+            for (String key : current.stringPropertyNames()) {
+                int code;
+                try { code = Integer.parseInt(current.getProperty(key), 16); }
+                catch (NumberFormatException invalid) { code = -1; }
+                if (code < first || code > last || !taken.add(code))
+                    throw new IllegalStateException(Messages.tr("image-catalog.010", key));
+                entries.put(key, code);
+            }
+            return entries;
         }
-        Integer get(String texture) { return codes.get(texture); }
+        Integer get(String key) { return codes.get(key); }
         Map<String, Integer> all() { return Map.copyOf(codes); }
 
-        /** Gives every texture in {@code textures} a character (name order), keeping existing ones. */
-        synchronized void assign(Collection<String> textures) throws IOException {
-            if (codes.keySet().containsAll(textures)) return;
-            Set<String> wanted = new TreeSet<>(textures);
+        /** Allocate in caller order, rechecking the shared table under lock. */
+        synchronized void assign(Collection<String> keys) throws IOException {
+            if (codes.keySet().containsAll(keys)) return;
             store.update(current -> {
-                Set<Integer> taken = new HashSet<>();
-                for (String key : current.stringPropertyNames())
-                    try { taken.add(Integer.parseInt(current.getProperty(key), 16)); } catch (NumberFormatException ignored) {}
+                Set<Integer> taken = new HashSet<>(read(current).values());
                 Map<String, String> added = new LinkedHashMap<>();
-                int next = FIRST_SPRITE;
-                for (String texture : wanted) {
-                    if (current.getProperty(texture) != null) continue;
+                int next = first;
+                for (String key : keys) {
+                    if (current.containsKey(key) || added.containsKey(key)) continue;
                     while (taken.contains(next)) next++;
-                    if (next > LAST_SPRITE) throw new IllegalStateException(Messages.tr("image-catalog.004", taken.size()));
-                    taken.add(next);
-                    added.put(texture, Integer.toHexString(next));
+                    if (next > last) throw new IllegalStateException(Messages.tr("image-catalog.004", taken.size() + added.size()));
+                    added.put(key, Integer.toHexString(next++));
                 }
                 return added;
             });
-            read();
+            codes.putAll(read(store.properties()));
         }
     }
 
@@ -186,7 +190,11 @@ final class ImageCatalog {
         Map<String, Image> images = new TreeMap<>();
         if (Files.isDirectory(directory)) {
             Set<String> paths = new HashSet<>();
-            int next = FIRST_GLYPH;
+            record Picture(String source, Path file, int width, int height, int[][] actual) {
+                String tile(int row, int col) { return source + "#" + row + "," + col; }
+            }
+            List<Picture> pictures = new ArrayList<>();
+            List<String> keys = new ArrayList<>();
             List<Path> files;
             try (var walk = Files.walk(directory)) {
                 files = walk.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".png")).sorted().toList();
@@ -201,22 +209,32 @@ final class ImageCatalog {
                 String path = path(source);
                 if (!paths.add(path)) throw new IOException(Messages.tr("image-catalog.005", source));
                 int[] grid = tiles(width, height);
-                int[][] codes = new int[grid[1]][grid[0]], actual = new int[grid[1]][grid[0]];
+                int[][] actual = new int[grid[1]][grid[0]];
+                Picture picture = new Picture(source, file, width, height, actual);
+                pictures.add(picture);
                 for (int r = 0; r < grid[1]; r++)
                     for (int c = 0; c < grid[0]; c++) {
-                        codes[r][c] = next++;
+                        keys.add(picture.tile(r, c));
                         int x = c * grid[2], y = r * grid[3];
                         actual[r][c] = actualWidth(image, x, y, Math.min(grid[2], width - x), Math.min(grid[3], height - y));
                     }
-                if (next >= SPACES) throw new IOException(Messages.tr("image-catalog.004", next - FIRST_GLYPH));
-                images.put(source, new Image(source, "", width, height, file, "", characters(codes, actual, grid[2], width),
-                    0xFFFFFF));
+            }
+            // First scan preserves the original sorted-file, row-major numbering; later scans only append.
+            Codes tiles = new Codes(folder.resolve(IMAGE_CODES), FIRST_GLYPH, SPACES - 1);
+            tiles.assign(keys);
+            for (Picture picture : pictures) {
+                int[] grid = tiles(picture.width, picture.height);
+                int[][] codes = new int[grid[1]][grid[0]];
+                for (int r = 0; r < grid[1]; r++)
+                    for (int c = 0; c < grid[0]; c++) codes[r][c] = tiles.get(picture.tile(r, c));
+                images.put(picture.source, new Image(picture.source, "", picture.width, picture.height, picture.file, "",
+                    characters(codes, picture.actual, grid[2], picture.width), 0xFFFFFF));
             }
         }
         Codes codes = null;
         if (craftEngine != null) {
-            codes = new Codes(folder.resolve(CODES));
-            List<String> textures = new ArrayList<>();
+            codes = new Codes(folder.resolve(CODES), FIRST_SPRITE, LAST_SPRITE);
+            Set<String> textures = new TreeSet<>();
             for (var sprite : craftEngine.items().sprites()) textures.add(sprite.texture());
             codes.assign(textures);
         }
