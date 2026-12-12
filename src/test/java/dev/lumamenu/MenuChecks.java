@@ -6180,10 +6180,11 @@ public final class MenuChecks {
                 archive.getEntry("assets/lumamenu/font/hit.json")).readAllBytes())).getAsJsonObject().getAsJsonArray("providers");
             var debugFont = JsonParser.parseString(new String(archive.getInputStream(
                 archive.getEntry("assets/lumamenu/font/hit_debug.json")).readAllBytes())).getAsJsonObject().getAsJsonArray("providers");
-            check(hitFont.size() + 1 == debugFont.size()
-                && debugFont.get(hitFont.size()).getAsJsonObject().get("type").getAsString().equals("space"),
-                "debug font covers every hit glyph plus the step back");
-            for (int i = 0; i < hitFont.size(); i++) {
+            int baseCount = debugFont.size() - 1;
+            check(hitFont.size() == baseCount + (HitSurface.HIT_WIDTHS.length - 1) * 81
+                && debugFont.get(baseCount).getAsJsonObject().get("type").getAsString().equals("space"),
+                "debug font covers every base hit glyph plus the step back");
+            for (int i = 0; i < baseCount; i++) {
                 var a = hitFont.get(i).getAsJsonObject().deepCopy(); var b = debugFont.get(i).getAsJsonObject().deepCopy();
                 String debugTexture = b.remove("file").getAsString();
                 a.remove("file");
@@ -6194,6 +6195,13 @@ public final class MenuChecks {
                     + debugTexture.substring("lumamenu:".length()))));
                 check(image.getRGB(0, image.getHeight() - 1) == MenuResources.DEBUG_ARGB, "debug texture is tintable and visible");
             }
+            String wideInk = HitSurface.ink(3, 5, 150);
+            check(HitSurface.inkWidth(wideInk) == 150 && wideInk.codePointCount(0, wideInk.length()) == 5
+                && HitSurface.decodeTop(wideInk.codePointAt(0)) == 3
+                && HitSurface.decodeHeight(wideInk.codePointAt(0)) == 5, "wide hit ink decomposes 150px into 5 glyphs");
+            var wideImg = ImageIO.read(archive.getInputStream(archive.getEntry("assets/lumamenu/textures/generated/hit_5_w64.png")));
+            check(wideImg.getWidth() == 64 && wideImg.getHeight() == 5 && wideImg.getRGB(62, 0) == 0x01000000,
+                "wide hit texture sets alpha=1 at w-2 for advance=64");
             check(archive.getEntry("assets/lumamenu/items/plane.json") == null
                 && archive.getEntry("assets/lumamenu/models/item/plane.json") == null,
                 "planes are TextDisplay backgrounds, so no plane item model is exported");
@@ -6266,7 +6274,7 @@ public final class MenuChecks {
                 check(codes.contains(HitSurface.glyph(top, height)), "normal hit font retains each sub-row glyph");
             for (int top = -HitSurface.LIFT; top < 0; top++)
                 check(codes.contains(HitSurface.liftGlyph(top)), "hit font has each lift glyph");
-            check(codes.size() == 81 + HitSurface.LIFT && archive.stream().noneMatch(e ->
+            check(codes.size() == 81 + HitSurface.LIFT + (HitSurface.HIT_WIDTHS.length - 1) * 81 && archive.stream().noneMatch(e ->
                     e.getName().endsWith(".ttf") || e.getName().contains("up_probe") || e.getName().contains("direct_hit")),
                 "offset font assets are absent");
             for (int height = 1; height <= 9; height++) {
@@ -6349,10 +6357,10 @@ public final class MenuChecks {
                 else if ("space".equals(styled.font())) x += code - 0xE000 - 1024;
                 else if ("hit_debug".equals(styled.font())) x += code == 0xF2FFF ? -1 : 2;
                 else if ("hit".equals(styled.font())) {
-                    int top = (code - 0xF1000) % 9, height = (code - 0xF1000) / 9 + 1;
-                    if (x == px && py >= y + top && py < y + top + height && component.clickEvent() != null)
+                    int top = HitSurface.decodeTop(code), height = HitSurface.decodeHeight(code), w = HitSurface.glyphWidth(code);
+                    if (px >= x && px < x + w && py >= y + top && py < y + top + height && component.clickEvent() != null)
                         return identifier(component.clickEvent());
-                    x++;
+                    x += w;
                 } else if ("chrome".equals(styled.font())) {
                     if (px >= x && px < x + 9 && py >= y && py < y + 9 && component.clickEvent() != null)
                         return identifier(component.clickEvent());
@@ -6378,9 +6386,14 @@ public final class MenuChecks {
         List<String> result = new ArrayList<>();
         for (Styled styled : all)
             for (int code : styled.text().content().codePoints().toArray())
-                result.add(code == '\n' ? "newline" : styled.font() + ":" + code + ":" + (styled.text().clickEvent() == null ? ""
+            {
+                boolean wide = "hit".equals(styled.font()) && code >= 0xF1200;
+                int unit = wide ? HitSurface.glyph(HitSurface.decodeTop(code), HitSurface.decodeHeight(code)) : code;
+                for (int n = wide ? HitSurface.glyphWidth(code) : 1; n > 0; n--)
+                    result.add(code == '\n' ? "newline" : styled.font() + ":" + unit + ":" + (styled.text().clickEvent() == null ? ""
                     : identifier(styled.text().clickEvent())) + ":" + (styled.text().hoverEvent() == null ? ""
                     : GsonComponentSerializer.gson().serialize((Component) styled.text().hoverEvent().value())));
+            }
         return result;
     }
     private static int nodes(Component component) {
@@ -6397,7 +6410,10 @@ public final class MenuChecks {
         for (int row = 0; row < rows; row++) {
             for (var patch : patches) {
                 if (patch.row() != row || !allowed.contains(patch.control())) continue;
-                Component area = Component.text(patch.ink()).font(net.kyori.adventure.key.Key.key("lumamenu", "hit"))
+                int code = patch.ink().codePointAt(0);
+                String narrow = Character.toString(HitSurface.glyph(HitSurface.decodeTop(code), HitSurface.decodeHeight(code)))
+                    .repeat(HitSurface.inkWidth(patch.ink()));
+                Component area = Component.text(narrow).font(net.kyori.adventure.key.Key.key("lumamenu", "hit"))
                     .clickEvent(clicks.get(patch.control()));
                 String tooltip = tips.get(patch.control());
                 if (tooltip != null && !tooltip.isEmpty())
@@ -6436,8 +6452,8 @@ public final class MenuChecks {
                 var legacy = legacyBind(patches, clicks, tips, allowed, page.surfaceRows(), page.surfaceAdvance(), chrome, exit);
                 check(glyphs(compact).equals(glyphs(legacy)),
                     "compact Dialog body renders the identical glyph/click/hover sequence: " + page.id() + " corner=" + corner);
-                int before = GsonComponentSerializer.gson().serialize(legacy).length();
-                int after = GsonComponentSerializer.gson().serialize(compact).length();
+                int before = GsonComponentSerializer.gson().serialize(legacy).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                int after = GsonComponentSerializer.gson().serialize(compact).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
                 check(nodes(compact) < nodes(legacy) && after < before,
                     "compact Dialog body has fewer components and bytes: " + page.id());
                 if (corner) {

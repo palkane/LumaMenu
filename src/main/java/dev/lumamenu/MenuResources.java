@@ -68,6 +68,21 @@ final class MenuResources {
             providers.add(Map.of("type", "bitmap", "file", "lumamenu:" + texture,
                 "height", 1 - top, "ascent", 1 - top, "chars", List.of(Character.toString(HitSurface.liftGlyph(top)))));
         }
+        // 二进制宽热区字形（2..64 px）：在 (w - 2, 0) 写入 alpha = 1 让原版 BitmapProvider 算出 advance = w，
+        // 同时 text.fsh 在 color.a < 0.1 时丢弃像素，视觉零残留。
+        for (int wi = 1; wi < HitSurface.HIT_WIDTHS.length; wi++) {
+            int w = HitSurface.HIT_WIDTHS[wi];
+            for (int height = 1; height <= 9; height++) {
+                String texture = "generated/hit_" + height + "_w" + w + ".png";
+                BufferedImage img = new BufferedImage(w, height, BufferedImage.TYPE_INT_ARGB);
+                img.setRGB(w - 2, 0, 0x01000000);
+                png(pack, "assets/lumamenu/textures/" + texture, img);
+                for (int top = 0; top <= 8; top++)
+                    providers.add(Map.of("type", "bitmap", "file", "lumamenu:" + texture,
+                        "height", height, "ascent", 1 - top,
+                        "chars", List.of(Character.toString(HitSurface.glyph(top, height, wi)))));
+            }
+        }
         json(pack, "assets/lumamenu/font/hit.json", Map.of("providers", providers));
         // Debug overlay: visible glyphs at the hit glyphs' heights and ascents, plus a -1 step (see HitSurface).
         List<Object> debugProviders = new ArrayList<>();

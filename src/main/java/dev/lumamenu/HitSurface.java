@@ -166,7 +166,7 @@ final class HitSurface {
             int row = Math.floorDiv(top, 9);
             if (row < 0 || row >= rows) throw new IllegalArgumentException(Messages.tr("hit-surface.006"));
             return new Patch(row, region.control(), move(left),
-                Character.toString(glyph(Math.floorMod(top, 9), box.height())).repeat(box.width()),
+                ink(Math.floorMod(top, 9), box.height(), box.width()),
                 move(-left - box.width()));
         }).toList();
     }
@@ -223,8 +223,8 @@ final class HitSurface {
                 gap.append(patch.before);
                 flush(body, gap);
                 if (debug) {
-                    int code = patch.ink.codePointAt(0) - 0xF1000;
-                    body.append(overlay(code % 9, code / 9 + 1, patch.ink.codePointCount(0, patch.ink.length()), patch.control));
+                    int code = patch.ink.codePointAt(0);
+                    body.append(overlay(decodeTop(code), decodeHeight(code), inkWidth(patch.ink), patch.control));
                 }
                 body.append(area(patch.ink, patch.control, clicks, tips));
                 gap.append(patch.after);
@@ -256,11 +256,32 @@ final class HitSurface {
         gap.setLength(0);
     }
 
+    static final int[] HIT_WIDTHS = {1, 2, 4, 8, 16, 32, 64};
+    private static final int WIDE = 0xF1200, PER_WIDTH = 81;
+
     static int glyph(int top, int height) {
         if (top < 0 || top > 8 || height < 1 || height > 9)
             throw new IllegalArgumentException(Messages.tr("hit-surface.004"));
         return 0xF1000 + (height - 1) * 9 + top;
     }
+    static int glyph(int top, int height, int widthIndex) {
+        int base = glyph(top, height);
+        return widthIndex == 0 ? base : WIDE + (widthIndex - 1) * PER_WIDTH + base - 0xF1000;
+    }
+    static String ink(int top, int height, int width) {
+        var out = new StringBuilder();
+        for (int i = HIT_WIDTHS.length - 1; i >= 0; i--)
+            while (width >= HIT_WIDTHS[i]) {
+                out.appendCodePoint(glyph(top, height, i));
+                width -= HIT_WIDTHS[i];
+            }
+        return out.toString();
+    }
+    private static int shape(int code) { return code >= WIDE ? (code - WIDE) % PER_WIDTH : code - 0xF1000; }
+    static int decodeTop(int code) { return shape(code) % 9; }
+    static int decodeHeight(int code) { return shape(code) / 9 + 1; }
+    static int glyphWidth(int code) { return code >= WIDE ? HIT_WIDTHS[(code - WIDE) / PER_WIDTH + 1] : 1; }
+    static int inkWidth(String ink) { return ink.codePoints().map(HitSurface::glyphWidth).sum(); }
     static String move(int delta) {
         if (delta < -1024 || delta > 1024) throw new IllegalArgumentException(Messages.tr("hit-surface.003"));
         return Character.toString(0xE000 + delta + 1024);
