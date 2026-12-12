@@ -762,8 +762,10 @@ final class MenuEngine implements LumaMenuApi {
     static Set<String> imageModels(Collection<Layouts.Page> pages, ImageCatalog images) {
         Set<String> models = new TreeSet<>();
         for (var page : pages) {
-            for (var visual : page.visuals())
-                if (visual.itemModel().startsWith(ImageCatalog.MODEL_PREFIX)) models.add(visual.itemModel());
+            for (var visual : page.visuals()) {
+                if (GridBatch.tile(visual)) GridBatch.models(models, visual, page.variables(), images);
+                else if (visual.itemModel().startsWith(ImageCatalog.MODEL_PREFIX)) models.add(visual.itemModel());
+            }
             for (var entry : page.entries().values()) {
                 String source = entry.image();
                 if (source.isEmpty() || CraftEngineImages.glyphSource(source) || CraftEngineImages.itemSource(source))

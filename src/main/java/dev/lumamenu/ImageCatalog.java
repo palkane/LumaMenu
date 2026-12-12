@@ -295,6 +295,9 @@ final class ImageCatalog {
         catch (IllegalArgumentException missing) { return null; }
     }
 
+    /** A local catalog PNG, never an external texture even if backed by a file. */
+    Image local(String source) { return images.get(source); }
+
     Collection<Image> all() { return images.values(); }
 
     /**
@@ -352,8 +355,12 @@ final class ImageCatalog {
             providers.addFirst(Map.of("type", "space", "advances", spaces));
             write(pack, "assets/lumamenu/font/images.json", new com.google.gson.Gson().toJson(Map.of("providers", providers)));
         }
-        for (String model : new TreeSet<>(usedModels))
+        Map<String, Image> gridImages = new HashMap<>();
+        for (Image image : images.values()) gridImages.put(path(image.source()), image);
+        for (String model : new TreeSet<>(usedModels)) {
             if (model.startsWith(VANILLA)) model(pack, resolve("minecraft:" + model.substring(VANILLA.length())));
+            else GridBatch.write(pack, model, gridImages);
+        }
         BlockIcons.write(pack, BlockIcons.current());
     }
 

@@ -300,7 +300,7 @@ final class MenuResources {
         Files.createDirectories(path.getParent());
         if (!ImageIO.write(image, "png", path.toFile())) throw new IOException(Messages.tr("image-catalog.001"));
     }
-    private static void json(Path root, String path, Object object) throws IOException {
+    static void json(Path root, String path, Object object) throws IOException {
         write(root, path, new Gson().toJson(object));
     }
     private static void write(Path root, String name, String text) throws IOException {
