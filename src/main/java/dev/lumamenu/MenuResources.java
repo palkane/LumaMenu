@@ -37,15 +37,7 @@ final class MenuResources {
                 "lumamenu/shaders/include/menu.glsl", "lumamenu/shaders/include/menu_light.glsl"));
         if (hideFocusOutline) shaders.add("minecraft/shaders/core/gui.vsh");
         if (hideFooterButton) shaders.add("minecraft/shaders/core/position_tex_color.vsh");
-        for (String shader : shaders) {
-            String name = "assets/" + shader;
-            try (var input = MenuResources.class.getResourceAsStream("/resourcepack/" + name)) {
-                if (input == null) throw new IOException(Messages.tr("menu-resources.001", name));
-                Path target = pack.resolve(name);
-                Files.createDirectories(target.getParent());
-                Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
+        copyShaders(pack, shaders);
         Map<String, Integer> advances = new LinkedHashMap<>();
         for (int delta = -1024; delta <= 1024; delta++) advances.put(HitSurface.move(delta), delta);
         json(pack, "assets/lumamenu/font/space.json", Map.of("providers",
@@ -280,8 +272,29 @@ final class MenuResources {
     }
     static Path export(Path directory, boolean hideWarning, boolean replaceCrosshair, boolean hideFocusOutline,
                        boolean hideFooterButton, ImageCatalog images, Collection<String> usedModels) throws IOException {
-        return zip(directory, "lumamenu-26.3.zip", staging -> write(staging, hideWarning, replaceCrosshair,
-            hideFocusOutline, hideFooterButton, images, usedModels));
+        return export(directory, hideWarning, replaceCrosshair, hideFocusOutline, hideFooterButton, images, usedModels, false);
+    }
+    static Path export(Path directory, boolean hideWarning, boolean replaceCrosshair, boolean hideFocusOutline,
+                       boolean hideFooterButton, ImageCatalog images, Collection<String> usedModels,
+                       boolean backgroundBlur) throws IOException {
+        return zip(directory, "lumamenu-26.3.zip", staging -> {
+            write(staging, hideWarning, replaceCrosshair, hideFocusOutline, hideFooterButton, images, usedModels);
+            // Only override the 26.3 base. Older overlays keep their own copy pass.
+            if (backgroundBlur) copyShaders(staging, List.of("lumamenu/post_effect/menu_depth.json",
+                "lumamenu/shaders/post/menu_depth.fsh", "lumamenu/shaders/post/menu_blur.fsh",
+                "minecraft/post_effect/blur.json"));
+        });
+    }
+    private static void copyShaders(Path pack, List<String> shaders) throws IOException {
+        for (String shader : shaders) {
+            String name = "assets/" + shader;
+            try (var input = MenuResources.class.getResourceAsStream("/resourcepack/" + name)) {
+                if (input == null) throw new IOException(Messages.tr("menu-resources.001", name));
+                Path target = pack.resolve(name);
+                Files.createDirectories(target.getParent());
+                Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
     }
     private interface Writer { void write(Path staging) throws IOException; }
     private static Path zip(Path directory, String name, Writer writer) throws IOException {

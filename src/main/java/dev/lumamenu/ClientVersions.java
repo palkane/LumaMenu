@@ -8,6 +8,8 @@ import java.util.Map;
  */
 final class ClientVersions {
     static final int OLDEST = 771, NEWEST = 777;
+    /** Protocol covered by the depth marker and the base pack’s blur pass (26.3). */
+    static final int SCOPED_BLUR = 777;
     /** First protocol whose Dialog plain-message widget pads its text by 4 on every side (1.21.11). */
     static final int PADDED_BODY = 774;
     /** First protocol with the Mannequin entity (1.21.9), which carries the cinematic camera and stand-in. */

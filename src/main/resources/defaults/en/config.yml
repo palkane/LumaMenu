@@ -33,6 +33,9 @@ hide-warning: true
 # calibration, still see it. Reload/export and rebuild the merged pack after changing it.
 hide-focus-outline: true
 
+# 26.3 server and client only: keep vanilla background blur, using depth to protect the menu. Re-export and merge after changing.
+background-blur: false
+
 # Screen change notice: for calibrated players without the client mod, when the current GUI height differs from the one
 # measured at calibration (window size or GUI scale changed), the first line of the menu body shows this text; when the
 # height matches, the resource pack text shader hides it, and it takes no click cells. The server cannot read the FOV,

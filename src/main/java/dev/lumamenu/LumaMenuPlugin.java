@@ -10,6 +10,8 @@ import com.github.retrooper.packetevents.netty.channel.ChannelHelper;
 import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
+import com.github.retrooper.packetevents.wrapper.configuration.server.WrapperConfigServerPostEffects;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPostEffects;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetSlot;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerWindowItems;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
@@ -75,7 +77,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
     record Settings(boolean cornerClose, boolean hideWarning, int rotationHitStep, boolean calibrateOnJoin,
                     boolean closeWithEscape, boolean hideExperienceBar, boolean replaceCrosshair, int calibrationClicks,
                     boolean escapeFooter, boolean hideFocusOutline, Set<String> benchExclude, String screenNotice,
-                    boolean blockIcons, String blockIconsClientJar, boolean zoom) {}
+                    boolean blockIcons, String blockIconsClientJar, boolean zoom, boolean backgroundBlur) {}
     private BlockIcons blockIcons;
     /** Vanilla block items of this server, read once at enable. */
     private List<String> vanillaItems = List.of();
@@ -205,7 +207,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         ImageCatalog images = ImageCatalog.scan(Layouts.images(layouts));
         return new Pack(images, MenuResources.export(getDataFolder().toPath().resolve("resourcepack"), with.hideWarning(),
             with.replaceCrosshair(), with.hideFocusOutline(), with.escapeFooter(), images,
-            MenuEngine.imageModels(pages, images)));
+            MenuEngine.imageModels(pages, images), with.backgroundBlur() && serverProtocol == ClientVersions.SCOPED_BLUR));
     }
     /** Rescans {@code images/}, hands the catalog to the renderer and re-exports the pack with every used image. */
     private Path exportPack() throws java.io.IOException {
@@ -772,7 +774,22 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         hudGuard = new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
             @Override public void onPacketSend(PacketSendEvent event) {
                 var type = event.getPacketType();
-                if (!HUD_PACKETS.contains(type) || event.isCancelled()) return;
+                if (event.isCancelled()) return;
+                if (type == PacketType.Play.Server.POST_EFFECTS || type == PacketType.Configuration.Server.POST_EFFECTS) {
+                    User user = event.getUser();
+                    if (user == null || serverProtocol != ClientVersions.SCOPED_BLUR
+                            || user.getClientVersion().getProtocolVersion() != ClientVersions.SCOPED_BLUR) return;
+                    var packet = type == PacketType.Play.Server.POST_EFFECTS
+                        ? new WrapperPlayServerPostEffects(event)
+                        : new WrapperConfigServerPostEffects(event);
+                    var effects = hudMask.effects(user, packet.getPostEffects());
+                    if (!effects.equals(packet.getPostEffects())) {
+                        packet.setPostEffects(effects);
+                        event.markForReEncode(true);
+                    }
+                    return;
+                }
+                if (!HUD_PACKETS.contains(type)) return;
                 User user = event.getUser();
                 if (user == null) return;
                 boolean hide = false;
@@ -857,15 +874,27 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
         @Override public void begin(Player player) {
             if (engine.modded(player)) return;
             inventory.begin(player);
-            try { hud.begin(player, settings.hideExperienceBar()); }
-            catch (RuntimeException error) {
-                inventory.end(player);
+            try {
+                hud.begin(player, settings.hideExperienceBar());
+                if (settings.backgroundBlur() && serverProtocol == ClientVersions.SCOPED_BLUR) {
+                    User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
+                    if (user != null && user.getClientVersion().getProtocolVersion() == ClientVersions.SCOPED_BLUR)
+                        hudMask.markDepth(user, true);
+                }
+            } catch (RuntimeException error) {
+                try { end(player); }
+                catch (RuntimeException cleanup) { error.addSuppressed(cleanup); }
                 throw error;
             }
         }
         @Override public void end(Player player) {
-            try { hud.end(player); }
-            finally { inventory.end(player); }
+            try {
+                User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
+                if (user != null) hudMask.markDepth(user, false);
+            } finally {
+                try { hud.end(player); }
+                finally { inventory.end(player); }
+            }
         }
         @Override public void mask(Player player) {
             User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
@@ -1000,7 +1029,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
 
     static Settings readSettings(org.bukkit.configuration.ConfigurationSection config) {
         for (String key : List.of("corner-close", "hide-warning", "calibrate-on-join", "close-with-escape",
-                "hide-experience-bar", "replace-crosshair", "escape-footer", "hide-focus-outline", "block-icons", "zoom"))
+                "hide-experience-bar", "replace-crosshair", "escape-footer", "hide-focus-outline", "block-icons", "zoom", "background-blur"))
             if (config.contains(key) && !config.isBoolean(key))
                 throw new IllegalArgumentException(Messages.tr("layouts.001", key));
         return new Settings(config.getBoolean("corner-close", true), config.getBoolean("hide-warning", true),
@@ -1009,7 +1038,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             config.getBoolean("replace-crosshair", false), clicks(config), config.getBoolean("escape-footer", true),
             config.getBoolean("hide-focus-outline", true), benchExclude(config), screenNotice(config),
             config.getBoolean("block-icons", true), config.getString("block-icons-client-jar", ""),
-            config.getBoolean("zoom", true));
+            config.getBoolean("zoom", true), config.getBoolean("background-blur", false));
     }
     static String screenNotice() { return Messages.tr("notice.screen-change"); }
     /** Plain one-line text: its color carries the calibrated height, so color codes cannot apply. */

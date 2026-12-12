@@ -3776,6 +3776,12 @@ public final class MenuChecks {
         check(defaults.hideExperienceBar() && !defaults.replaceCrosshair(),
             "the experience bar is hidden by default; the crosshair is only replaced on request");
         check(defaults.escapeFooter() && defaults.hideFocusOutline(), "escape-footer and hide-focus-outline default on");
+        check(!defaults.backgroundBlur(), "background blur is opt-in");
+        var blur = new org.bukkit.configuration.file.YamlConfiguration();
+        blur.set("background-blur", true);
+        check(LumaMenuPlugin.readSettings(blur).backgroundBlur(), "background blur can be enabled");
+        blur.set("background-blur", "yes");
+        rejects(() -> LumaMenuPlugin.readSettings(blur), "background-blur needs true/false");
         var footerOff = new org.bukkit.configuration.file.YamlConfiguration();
         footerOff.set("escape-footer", false);
         footerOff.set("hide-focus-outline", false);
@@ -5377,12 +5383,39 @@ public final class MenuChecks {
         List<Runnable> later = new ArrayList<>();
         List<Long> delays = new ArrayList<>();
         var time = new java.util.concurrent.atomic.AtomicLong(1_000_000_000L);
+        var pending = new ArrayDeque<Runnable>();
+        Object delayedUser = new Object();
         HudMask mask = new HudMask(new HudMask.Wire() {
             public void send(Object u, PacketWrapper<?> packet) { check(u == user, "sends go to the masked user"); serialize(packet); sent.add(packet); }
-            public void run(Object u, Runnable task) { task.run(); }
+            public void run(Object u, Runnable task) { if (u == delayedUser) pending.add(task); else task.run(); }
             public void later(Runnable task, long ticks) { later.add(task); delays.add(ticks); }
             public long nanoTime() { return time.get(); }
         });
+        var original = new com.github.retrooper.packetevents.resources.ResourceLocation("example:first");
+        var replacement = new com.github.retrooper.packetevents.resources.ResourceLocation("example:next");
+        var marker = new com.github.retrooper.packetevents.resources.ResourceLocation(ResourceNamespace.id("menu_depth"));
+        check(mask.effects(user, List.of(original)).equals(List.of(original)), "no effect outside menu");
+        mask.markDepth(user, true);
+        mask.markDepth(user, true);
+        check(sent.size() == 1 && sent.getFirst() instanceof WrapperPlayServerPostEffects begin
+            && begin.getPostEffects().equals(List.of(original, marker)), "opening appends one transient marker");
+        check(mask.effects(user, List.of(marker)).equals(List.of(marker)), "a server marker is not duplicated");
+        check(mask.effects(user, List.of()).equals(List.of(marker)), "clearing other effects keeps the menu marker");
+        check(mask.effects(user, List.of(replacement)).equals(List.of(replacement, marker)),
+            "other plugins can replace their effects while the menu is open");
+        mask.markDepth(user, false);
+        mask.markDepth(user, false);
+        check(sent.size() == 2 && sent.getLast() instanceof WrapperPlayServerPostEffects end
+            && end.getPostEffects().equals(List.of(replacement)), "closing restores the newest list exactly once");
+        sent.clear();
+        mask.markDepth(delayedUser, true);
+        mask.markDepth(delayedUser, false);
+        while (!pending.isEmpty()) pending.remove().run();
+        check(sent.isEmpty(), "closing before the event loop runs sends no transient effect");
+        mask.markDepth(delayedUser, true);
+        mask.forget(delayedUser);
+        while (!pending.isEmpty()) pending.remove().run();
+        check(sent.isEmpty(), "a disconnected user receives no queued marker");
         java.util.function.LongConsumer ticks = n -> time.addAndGet(n * 50_000_000L);
         UUID barId = UUID.randomUUID();
         var add = new WrapperPlayServerBossBar(barId, WrapperPlayServerBossBar.Action.ADD);
@@ -6216,6 +6249,28 @@ public final class MenuChecks {
         Path evidence = Path.of("build/native-evidence");
         MenuResources.write(evidence.resolve("pack"), true);
         MenuResources.write(evidence.resolve("crosshair-pack"), true, true, true, ImageCatalog.EMPTY, List.of());
+        for (String ns : List.of("minecraft", "lumamenu")) {
+            ResourceNamespace.configure(ns);
+            Path scoped = MenuResources.export(evidence.resolve("blur-" + ns), true, false, true, true,
+                ImageCatalog.EMPTY, List.of(), true);
+            try (ZipFile archive = new ZipFile(scoped.toFile())) {
+                String prefix = "assets/" + ns + "/";
+                String path = ns.equals("minecraft") ? "lumamenu/" : "";
+                check(archive.getEntry(prefix + "post_effect/" + path + "menu_depth.json") != null,
+                    "the client can resolve the packet's depth effect in " + ns);
+                for (String file : List.of("assets/minecraft/post_effect/blur.json", prefix + "post_effect/" + path + "menu_depth.json")) {
+                    String json = new String(archive.getInputStream(archive.getEntry(file)).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    var passes = JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("passes");
+                    check(passes.size() == (file.endsWith("blur.json") ? 7 : 2), "expected pass count for " + file);
+                    for (var pass : passes) {
+                        String id = pass.getAsJsonObject().get("fragment_shader").getAsString();
+                        if (id.equals("minecraft:post/box_blur")) continue;
+                        check(id.startsWith(ns + ":" + path) && archive.getEntry(prefix + "shaders/" + id.split(":")[1] + ".fsh") != null,
+                            "all scoped shader references resolve: " + id);
+                    }
+                }
+            }
+        }
         Path zip = MenuResources.export(root.resolve("export"), true);
         try (ZipFile archive = new ZipFile(zip.toFile())) {
             check(archive.getEntry("pack.mcmeta") != null && archive.getEntry("assets/lumamenu/items/target.json") != null
