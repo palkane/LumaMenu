@@ -833,9 +833,6 @@ final class Layouts {
             }
         visuals.sort(Comparator.comparingDouble(Visual::z));
         controls.sort(Comparator.comparingDouble(Control::z));
-        Animations.Motion motion = Animations.motion(source);
-        // Unturned blocks become TextDisplay faces (shader packs light no TextDisplay), within the page's display limit.
-        visuals = new ArrayList<>(ItemFaces.expand(visuals, motion, moves, 256));
         String title = source.getString("title", root.getString("title", id));
         String permission = source.getString("permission", root.getString("permission", ""));
         // Unset: look down exactly when an ItemDisplay is on the page.
@@ -862,6 +859,7 @@ final class Layouts {
         int advance = (int) width + 2;
         int bodyWidth = advance + 8;
         if (bodyWidth > 1024) throw new IllegalArgumentException(Messages.tr("layouts.062", id));
+        Animations.Motion motion = Animations.motion(source);
         Page page = new Page(id, title, permission, visuals, controls, regions,
             surface, originX, originY,
             (int) width, (int) height + reach, rows, advance, bodyWidth,
@@ -1011,14 +1009,6 @@ final class Layouts {
                 if (node.contains("color") || node.contains("bounds") || node.contains("tintable"))
                     throw new IllegalArgumentException(Messages.tr("layouts.055", id));
             }
-            // A non-vanilla item drawn flat in the inventory shows as its picture, by a TextDisplay.
-            ImageCatalog.Image itemSprite = null;
-            if (kind.equals("item") && !node.contains("profile") && !node.contains("tints")) {
-                String fixedModel = craftEngineItem != null
-                    ? catalog.craftEngine().item(CraftEngineImages.PREFIX + "item/" + craftEngineItem)
-                    : node.getString("model", "").indexOf('{') < 0 ? node.getString("model", "") : "";
-                itemSprite = catalog.sprite(fixedModel);
-            }
             Object[] at = at(id, node);
             String xVariable = at[0] instanceof String text ? text : "", yVariable = at[1] instanceof String text ? text : "";
             double x = px + (xVariable.isEmpty() ? (Double) at[0] : 0) * ps;
@@ -1028,7 +1018,7 @@ final class Layouts {
             double[] turn = numbers(node, "turn", 3, new double[]{0, 0, 0}, -10000, 10000);
             double[] stretch = numbers(node, "stretch", 3, new double[]{1, 1, 1}, .01, 100);
             double rx = turn[0], ry = turn[1], rz = turn[2], ax = stretch[0], ay = stretch[1], az = stretch[2];
-            boolean model = Set.of("item", "block").contains(kind) && itemSprite == null;
+            boolean model = Set.of("item", "block").contains(kind);
             boolean stretchedModel = model && (ax != 1 || ay != 1 || az != 1);
             double pivotX = x + Math.floor((452 - cw) / 2);
             double pivotY = y + Math.floor((Calibration.HEIGHT - ch) / 2);
@@ -1141,17 +1131,8 @@ final class Layouts {
                             imageKind = "glyph";
                         } else if (CraftEngineImages.itemSource(imageSource)) {
                             imageModel = catalog.craftEngine().item(imageSource);
-                            var sprite = catalog.sprite(imageModel);
-                            if (sprite != null) {
-                                glyph = ImageCatalog.glyph(sprite);
-                                pictureColor = sprite.color();
-                                imageModel = sprite.reference();
-                                aspect = glyph.aspect();
-                                imageKind = "glyph";
-                            } else {
-                                aspect = 1;
-                                imageKind = "item";
-                            }
+                            aspect = 1;
+                            imageKind = "item";
                         } else {
                             var image = catalog.resolve(imageSource);
                             aspect = image.aspect();
@@ -1398,17 +1379,6 @@ final class Layouts {
                 }
                 case "item", "block" -> {
                     if (source.isEmpty()) throw new IllegalArgumentException(Messages.tr("layouts.028", id));
-                    if (itemSprite != null) {
-                        var picture = ImageCatalog.glyph(itemSprite);
-                        double fitWidth = width, fitHeight = height;
-                        if (fitWidth / fitHeight > picture.aspect()) fitWidth = fitHeight * picture.aspect();
-                        else fitHeight = fitWidth / picture.aspect();
-                        box(x, y, fitWidth, fitHeight);
-                        Visual flat = new Visual(id, "glyph", x, y, z, fitWidth, fitHeight, size, itemSprite.color(),
-                            picture.character(), "", itemSprite.reference(), 0, 0, 0, 1, 1, 1, List.of(), null, picture);
-                        visuals.add(bool(node, "dim", false) ? flat.dimmed() : flat);
-                        break;
-                    }
                     DisplayRenderer.validateSource(kind, source, dynamicModel ? "" : itemModel);
                     Visual item = visual(id, kind, x, y, z, width, height, size, color,
                         profile, source, itemModel, stretchedModel ? 0 : rx, stretchedModel ? 0 : ry,
@@ -1535,15 +1505,7 @@ final class Layouts {
         else model = catalog.craftEngine().item(CraftEngineImages.PREFIX + "item/" + source);
         DisplayRenderer.validateSource("item", item, model);
         double left = x - width / 2 + 6;
-        var sprite = model.isEmpty() ? null : catalog.sprite(model);
-        if (sprite != null) {
-            var glyph = ImageCatalog.glyph(sprite);
-            double w = iconSize, h = iconSize;
-            if (glyph.aspect() > 1) h = w / glyph.aspect();
-            else w = h * glyph.aspect();
-            visuals.add(new Visual(id + "/icon", "glyph", left + iconSize / 2, y, z + .001, w, h, size, sprite.color(),
-                glyph.character(), "", sprite.reference(), 0, 0, 0, 1, 1, 1, List.of(), null, glyph));
-        } else visuals.add(visual(id + "/icon", "item", left + iconSize / 2, y, z + .001, iconSize, iconSize, size,
+        visuals.add(visual(id + "/icon", "item", left + iconSize / 2, y, z + .001, iconSize, iconSize, size,
             0xFFFFFF, "", item, model, 0, 0, 0, 1, 1, 1).inInventoryPose());
         return left + iconSize + 5;
     }

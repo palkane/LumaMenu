@@ -305,15 +305,6 @@ final class EditorBridge implements LumaMenuEditing {
                 }
             }
             case "item", "block" -> {
-                // A variable item naming a flat CE item is drawn as its picture, like the running menu.
-                var sprite = v.kind().equals("item") ? images.sprite(preview.expand(v.itemModel())) : null;
-                if (sprite != null && v.itemModel().contains("{")) {
-                    o.addProperty("kind", "glyph");
-                    o.addProperty("texture", sprite.reference());
-                    o.addProperty("dynamic", true);
-                    o.addProperty("aspect", sprite.aspect());
-                    break;
-                }
                 o.addProperty("item", v.source());
                 String model = preview.expand(v.itemModel());
                 o.addProperty("model", model);

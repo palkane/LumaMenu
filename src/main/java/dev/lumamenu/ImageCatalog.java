@@ -10,9 +10,9 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /**
- * Pictures for {@code image:} elements and flat CraftEngine items. Everything that is not a vanilla texture is drawn
+ * Pictures for {@code image:} elements. Everything that is not a vanilla texture is drawn
  * by a TextDisplay as characters of the bitmap font {@link #FONT}: the PNGs under {@code images/} (copied into the
- * pack, split into tiles of at most {@link #GLYPH_LIMIT} pixels), and CraftEngine textures and flat items (their
+ * pack, split into tiles of at most {@link #GLYPH_LIMIT} pixels), and explicit CraftEngine textures (their
  * texture referenced in place). Vanilla {@code minecraft:item/...} and {@code minecraft:block/...} textures stay flat
  * item models drawn by ItemDisplays. CraftEngine font images are resolved by {@link CraftEngineImages}.
  */
@@ -234,9 +234,6 @@ final class ImageCatalog {
         Codes codes = null;
         if (craftEngine != null) {
             codes = new Codes(folder.resolve(CODES), FIRST_SPRITE, LAST_SPRITE);
-            Set<String> textures = new TreeSet<>();
-            for (var sprite : craftEngine.items().sprites()) textures.add(sprite.texture());
-            codes.assign(textures);
         }
         return new ImageCatalog(images, craftEngine, themes, codes);
     }
@@ -261,12 +258,6 @@ final class ImageCatalog {
             return new Image(source, VANILLA + texture, VANILLA_SIZE, VANILLA_SIZE, null, source, "", 0xFFFFFF);
         }
         throw new IllegalArgumentException(Messages.tr("image-catalog.003", source));
-    }
-
-    /** The picture of a CraftEngine item drawn flat (by client item model or CE item ID); null when it has none. */
-    Image sprite(String model) {
-        if (craftEngine == null || model.isEmpty()) return null;
-        return picture(craftEngine.items().sprite(model), model);
     }
 
     /** The client item model to draw for {@code value}: a CE item ID's own model, anything else unchanged. */
@@ -331,7 +322,6 @@ final class ImageCatalog {
             image.characters.codePoints().filter(c -> c >= SPACES).forEach(c -> spaces.put(Character.toString(c), c - SPACES - SPACE_RANGE));
         }
         if (codes != null) {
-            // Every listed texture CE still has, so variable icons of any flat item find their character.
             for (var entry : new TreeMap<>(codes.all()).entrySet()) {
                 var sprite = craftEngine.items().texture(entry.getKey());
                 if (sprite == null) continue;
@@ -354,7 +344,6 @@ final class ImageCatalog {
         }
         for (String model : new TreeSet<>(usedModels))
             if (model.startsWith(VANILLA)) model(pack, resolve("minecraft:" + model.substring(VANILLA.length())));
-        BlockIcons.write(pack, BlockIcons.current());
     }
 
     private static Map<String, Object> bitmap(String file, int height, int ascent, List<String> chars) {

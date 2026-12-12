@@ -95,7 +95,7 @@ final class DisplayRenderer {
 
     /**
      * Every layout-to-camera calculation in this record happens at reload/calibration, never open. {@code icon}: for a
-     * variable item or image, the same box drawn as a variable glyph ({@link #twin}), shown instead while the value
+     * variable image, the same box drawn as a variable glyph ({@link #twin}), shown instead while the value
      * names a picture drawn by a TextDisplay (see {@link #choose}); null otherwise.
      */
     record Prepared(Layouts.Visual visual, double depth, double side, double up,
@@ -138,24 +138,12 @@ final class DisplayRenderer {
         }
     }
 
-    /** Marks a {@link #twin}'s source: an item model, or an image source. */
-    static final String TWIN_ITEM = "#item", TWIN_IMAGE = "#image";
+    static boolean twinned(Layouts.Visual v) { return dynamicImage(v); }
 
-    /**
-     * Variable images, and variable items without a profile or tints: their value may name a picture drawn by a
-     * TextDisplay instead.
-     */
-    static boolean twinned(Layouts.Visual v) {
-        return dynamicItem(v) && v.content().isEmpty() && v.colorSource().isEmpty() || dynamicImage(v);
-    }
-
-    /** The variable glyph drawn in a {@link #twinned} visual's box when its value names such a picture. */
     static Layouts.Visual twin(Layouts.Visual v) {
-        boolean item = dynamicItem(v);
         return new Layouts.Visual(v.id(), "glyph", v.x(), v.y(), v.z(), v.width(), v.height(), v.size(),
-            item ? 0xFFFFFF : v.color(), ImageCatalog.UNIT.character(), item ? v.itemModel() : v.source(),
-            item ? TWIN_ITEM : TWIN_IMAGE, 0, 0, 0, 1, 1, 1, v.transforms(), null, ImageCatalog.UNIT, v.visibleIf(),
-            false, item ? "" : v.colorSource(), "", v.dim());
+            v.color(), ImageCatalog.UNIT.character(), v.source(), "", 0, 0, 0, 1, 1, 1,
+            v.transforms(), null, ImageCatalog.UNIT, v.visibleIf(), false, v.colorSource(), "", v.dim());
     }
 
     static List<Prepared> prepare(Layouts.Page page, Calibration.Mapping mapping) {
@@ -426,7 +414,7 @@ final class DisplayRenderer {
         return v.kind().equals("text") || v.kind().equals("plane") || v.kind().equals("glyph");
     }
     static boolean dynamicImage(Layouts.Visual v) { return v.kind().equals("image") && !v.source().isEmpty(); }
-    /** A glyph whose picture a variable names (a variable image, or a variable item's or image's twin). */
+    /** A glyph whose picture a variable names (a variable image, or an image twin). */
     static boolean dynamicGlyph(Layouts.Visual v) { return v.kind().equals("glyph") && !v.source().isEmpty(); }
     /** Grid icons: an item model named by a variable. */
     static boolean dynamicItem(Layouts.Visual v) { return v.kind().equals("item") && v.itemModel().contains("{"); }
@@ -1053,10 +1041,6 @@ final class DisplayRenderer {
 
     static EntityType type(Layouts.Visual v) { return textDisplay(v) ? EntityTypes.TEXT_DISPLAY : EntityTypes.ITEM_DISPLAY; }
 
-    /**
-     * What {@code p} shows now: the glyph twin of a variable item or image while its value names a picture drawn by a
-     * TextDisplay (a flat CraftEngine item, a catalog PNG, a CraftEngine texture), the item or flat model otherwise.
-     */
     Prepared choose(Prepared p, UnaryOperator<String> variables) {
         if (p.icon == null) return p;
         return picture(p.icon.visual, variables) != null ? p.icon : p;
@@ -1065,7 +1049,7 @@ final class DisplayRenderer {
     /** The picture a variable glyph draws now; null when its value names none it can centre. */
     private static ImageCatalog.Image picture(Layouts.Visual twin, UnaryOperator<String> variables, ImageCatalog catalog) {
         String value = variables.apply(twin.source());
-        ImageCatalog.Image picture = twin.itemModel().equals(TWIN_ITEM) ? catalog.sprite(value) : catalog.find(value);
+        ImageCatalog.Image picture = catalog.find(value);
         return picture != null && picture.glyph() && picture.centred() ? picture : null;
     }
     private ImageCatalog.Image picture(Layouts.Visual twin, UnaryOperator<String> variables) {
@@ -1986,7 +1970,7 @@ final class DisplayRenderer {
         var unit = ImageCatalog.UNIT;
         fx *= (unit.right() - unit.left()) / (2.0 * image.width());
         fy *= (unit.top() - unit.bottom()) / (2.0 * image.height());
-        int color = v.itemModel().equals(TWIN_ITEM) ? image.color() : color(v, variables);
+        int color = color(v, variables);
         return new DynamicGlyph(new Vector3f((float) (p.sx * fx) * scale, (float) (p.sy * fy) * scale, p.sz * scale),
             Component.text(image.characters()).font(ImageCatalog.FONT).color(TextColor.color(color)));
     }
@@ -2040,8 +2024,7 @@ final class DisplayRenderer {
             }
             case "glyph" -> {
                 data.add(new EntityData<>(23, EntityDataTypes.ADV_COMPONENT, live != null ? live.text()
-                    : glyph == null ? Component.empty() : ItemFaces.sprite(v) ? ItemFaces.component(v, color(v, variables))
-                    : Component.text(v.content())
+                    : glyph == null ? Component.empty() : Component.text(v.content())
                         .font(net.kyori.adventure.key.Key.key(glyph.font())).color(TextColor.color(color(v, variables)))));
                 data.add(new EntityData<>(24, EntityDataTypes.INT, p.lineWidth));
                 data.add(new EntityData<>(25, EntityDataTypes.INT, 0));
