@@ -407,6 +407,7 @@ public final class MenuChecks {
         forms();
         escapes();
         grids();
+        gridBatches();
         themes();
         playerThemes();
         text();
@@ -3882,6 +3883,105 @@ public final class MenuChecks {
         check(renderer.riding(client.id), "no movement key held: the rig is built at once");
         engine.close(client.player);
         check(host.errors.isEmpty(), "Esc sessions report no failures");
+    }
+
+    private static void gridBatches() throws Exception {
+        Path dir = Files.createTempDirectory(root, "grid-batch-");
+        Path assets = Files.createDirectory(dir.resolve("images"));
+        ImageIO.write(image(20, 10, 0xFFABCDEF), "png", assets.resolve("tile.png").toFile());
+        ImageIO.write(image(10, 20, 0xFF123456), "png", assets.resolve("alternate.png").toFile());
+        var catalog = ImageCatalog.scan(assets);
+        String fixture = """
+            format: 4
+            id: grid-batch
+            data:
+              skin: {type: external, source: skin, fallback: tile.png, values: {alternate: alternate.png}}
+            collections: {cards: {external: true}}
+            entries:
+              a: {label: Plain}
+              b: {label: Icon, model: 'minecraft:diamond'}
+            pages:
+              grid:
+                elements: {}
+                grids:
+                  cards: {collection: cards, items: [%s], slots: 5, columns: 3, at: [100, 50], step: [%s, 30], size: [60, 18], background: '%s', icon-at: [-20, 0], icon-size: 10}
+            """;
+        for (boolean stretch : List.of(true, false)) {
+            String source = stretch ? "tile.png" : "{skin}";
+            String yaml = fixture.formatted(stretch ? "a" : "a, b", "70", source);
+            var page = Layouts.parse("grid-batch", yamlOf(yaml), catalog).get("grid");
+            var batch = page.visuals().stream().filter(GridBatch::tile).findFirst().orElseThrow();
+            Path sidecar = assets.resolve("tile.png.mcmeta");
+            Files.writeString(sidecar, "{\"animation\":{}}");
+            var fallback = Layouts.parse("grid-batch", yamlOf(yaml), catalog).get("grid");
+            Files.delete(sidecar);
+            check(page.controls().equals(fallback.controls()) && page.surface().equals(fallback.surface()),
+                "batching leaves per-slot hit regions and actions unchanged");
+            check(page.visuals().size() == fallback.visuals().size() - 4
+                && fallback.visuals().stream().filter(v -> v.id().endsWith("/base")).count() == 5,
+                "five backgrounds become one composite, leaving all foregrounds alone");
+            var shape = GridBatch.tiles(catalog, page.variables(), source, 5, 3, 60, 18, 70, 30);
+            var models = MenuEngine.imageModels(List.of(page), catalog);
+            check(models.size() == (stretch ? 1 : 2), "export includes every mapped model and only reachable models");
+            Path pack = dir.resolve(stretch ? "static" : "mapped");
+            MenuResources.write(pack, true, false, false, catalog, models);
+            for (String model : models) {
+                var json = JsonParser.parseString(Files.readString(pack.resolve("assets/lumamenu/items/"
+                    + model.substring("lumamenu:".length()) + ".json"))).getAsJsonObject().getAsJsonObject("model");
+                check(json.get("type").getAsString().equals("minecraft:composite") && json.getAsJsonArray("models").size() == 5,
+                    "one inventory model draws five flat quads");
+            }
+            var state = MenuCache.compile(Map.of(page.id(), page), List.of(MAPPING));
+            var cache = new MenuCache(dir.resolve("grid.json.gz"));
+            cache.save(state);
+            check(cache.read().equals(state), "batched model and prepared profiles survive cache round trip");
+            for (var mode : RenderMode.values()) {
+                var all = state.prepared(MAPPING, page.id(), mode);
+                var old = MenuCache.prepare(fallback, MAPPING, mode);
+                var p = all.stream().filter(v -> v.visual().equals(batch)).findFirst().orElseThrow();
+                double d = mode == RenderMode.ENHANCED ? 1 : p.depth();
+                for (int i = 0; i < 5; i++) {
+                    String id = "cards/" + i + "/base";
+                    var single = old.stream().filter(v -> v.visual().id().equals(id)).findFirst().orElseThrow();
+                    double sd = mode == RenderMode.ENHANCED ? 1 : single.depth();
+                    double[] b = shape.bounds(i, 2);
+                    double x = (p.side() + p.tx() + (.5 - (b[0] + b[2]) / 32) * p.sx()) / d;
+                    double y = (p.up() + p.ty() + ((b[1] + b[3]) / 32 - .5) * p.sy()) / d;
+                    near(x, single.side() / sd, mode + " batch tile has the original projected X");
+                    near(y, single.up() / sd, mode + " batch tile has the original projected Y");
+                    near((b[2] - b[0]) / 16 * p.sx() / d, (stretch ? 60 : 36) / MAPPING.sx(),
+                        mode + " projected width retains stretch or aspect fit");
+                    near((b[3] - b[1]) / 16 * p.sy() / d, 18 / MAPPING.sy(), mode + " projected height");
+                }
+                var viewer = new Client();
+                List<PacketWrapper<?>> packets = new ArrayList<>();
+                var renderer = displays((player, packet) -> { serialize(packet); packets.add(packet); });
+                renderer.images(catalog);
+                Set<Integer> hidden = new HashSet<>();
+                for (int i = 0; i < all.size(); i++) {
+                    String id = all.get(i).visual().id();
+                    if (GridBatch.tile(all.get(i).visual()) || !stretch && id.equals("cards/1/item")) continue;
+                    hidden.add(i);
+                }
+                renderer.show(viewer.player, all, t -> t.replace("{skin}", "tile.png").replace("{grid:cards:1:item}", "minecraft:diamond"), mode, false, hidden, null);
+                long items = live(packets).values().stream().filter(v -> v.type() == EntityTypes.ITEM_DISPLAY)
+                    .filter(v -> v.data().get(23).getValue() instanceof com.github.retrooper.packetevents.protocol.item.ItemStack stack
+                        && !stack.isEmpty()).count();
+                check(items == (stretch ? 1 : 2), "the composite leaves an independent item icon when present: " + mode + " stretch=" + stretch + " items=" + items + " " + all.stream().map(x -> x.visual().id()+":"+x.visual().itemModel()).toList());
+                if (!stretch) {
+                    packets.clear();
+                    renderer.refresh(viewer.player, t -> t.replace("{skin}", "alternate.png").replace("{grid:cards:1:item}", "minecraft:diamond"), hidden);
+                    check(packets.size() == 1 && packets.getFirst() instanceof WrapperPlayServerEntityMetadata m
+                        && m.getEntityMetadata().size() == 1 && m.getEntityMetadata().getFirst().getIndex() == 23,
+                        "switching mapped skins changes only the composite's item stack");
+                }
+            }
+        }
+        for (String step : List.of("70.5", "50")) {
+            var page = Layouts.parse("grid-batch", yamlOf(fixture.formatted("a", step, "tile.png")), catalog).get("grid");
+            check(page.visuals().stream().noneMatch(GridBatch::tile), "fractional and overlapping grids fall back");
+        }
+        System.out.println("Grid backgrounds: 5 -> 1; icon fixture: 6 -> 2 background/icon displays");
     }
 
     /** Grids over a Skript collection: loading, entry actions, edit-mode saving and fixed item grids. */

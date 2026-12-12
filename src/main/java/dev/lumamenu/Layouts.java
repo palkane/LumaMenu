@@ -701,7 +701,7 @@ final class Layouts {
      */
     private static List<Grid> grids(String page, ConfigurationSection source, double cw, double ch,
                                     List<Visual> visuals, List<Control> controls, ImageCatalog catalog,
-                                    Template template) {
+                                    Template template, Animations.Motion motion) {
         ConfigurationSection section = section(source, "grids", false);
         if (section == null) return List.of();
         List<Grid> result = new ArrayList<>();
@@ -733,7 +733,16 @@ final class Layouts {
             String background = required(grid, "background");
             Themes.Theme theme = catalog.theme();
             boolean themed = background.equals("theme");
-            var backgroundImage = themed ? null : catalog.resolve(background);
+            boolean dynamic = ImageCatalog.dynamic(background);
+            var backgroundImage = themed || dynamic ? null : catalog.resolve(background);
+            boolean targeted = motion.loops().values().stream()
+                .anyMatch(track -> track.target().equals(gridId) || track.target().startsWith(gridId + "/"));
+            var tiles = themed || targeted ? null
+                : GridBatch.tiles(catalog, template.variables(), background, slots, columns, w, h, stepX, stepY);
+            if (tiles != null) {
+                double[] first = canvas(at[0], at[1], cw, ch);
+                visuals.add(tiles.visual(gridId, background, first[0], first[1]));
+            }
             int color = color(Themes.resolve(grid.getString("color", themed ? "@text" : "#343537"), theme));
             boolean vanillaEntries = false;
             for (Entry entry : template.entries().values()) {
@@ -763,7 +772,12 @@ final class Layouts {
                     new Themed(prefix + "/empty", base[0], base[1], 0, w, h, 8, theme, empty).border("", w, h, "slot-empty");
                     used.forEach(v -> visuals.add(v.when(filled)));
                     empty.forEach(v -> visuals.add(v.when(vacant)));
-                } else visuals.add(picture(prefix + "/base", backgroundImage, base[0], base[1], 0, w, h, 8));
+                } else if (tiles == null) {
+                    visuals.add(dynamic
+                        ? visual(prefix + "/base", "image", base[0], base[1], 0, w, h, 8, 0xFFFFFF,
+                            "", background, "", 0, 0, 0, 1, 1, 1)
+                        : picture(prefix + "/base", backgroundImage, base[0], base[1], 0, w, h, 8));
+                }
                 visuals.add(visual(prefix + "/item", "item", icon[0], icon[1], .01, modelSize, modelSize, 8, 0xFFFFFF,
                     "", "minecraft:paper", key.apply("item"), 0, 0, 0, 1, 1, 1).inInventoryPose().when(key.apply("has-item")));
                 // Entry pictures drawn as glyphs need no item display unless some entry names a vanilla texture.
@@ -814,7 +828,8 @@ final class Layouts {
         List<Control> controls = new ArrayList<>();
         List<Move> moves = new ArrayList<>();
         elements(elements, "", 0, 0, 0, 1, width, height, visuals, controls, false, catalog, moves);
-        List<Grid> grids = grids(id, source, width, height, visuals, controls, catalog, template);
+        Animations.Motion motion = Animations.motion(source);
+        List<Grid> grids = grids(id, source, width, height, visuals, controls, catalog, template, motion);
         for (Control control : controls)
             for (String action : java.util.stream.Stream.concat(control.actions().stream(),
                     control.doubleActions().stream()).toList()) {
@@ -831,7 +846,6 @@ final class Layouts {
             }
         visuals.sort(Comparator.comparingDouble(Visual::z));
         controls.sort(Comparator.comparingDouble(Control::z));
-        Animations.Motion motion = Animations.motion(source);
         // Unturned blocks become TextDisplay faces (shader packs light no TextDisplay), within the page's display limit.
         visuals = new ArrayList<>(ItemFaces.expand(visuals, motion, moves, 256));
         String title = source.getString("title", root.getString("title", id));

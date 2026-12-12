@@ -146,7 +146,7 @@ final class DisplayRenderer {
      * TextDisplay instead.
      */
     static boolean twinned(Layouts.Visual v) {
-        return dynamicItem(v) && v.content().isEmpty() && v.colorSource().isEmpty() || dynamicImage(v);
+        return dynamicItem(v) && v.content().isEmpty() && v.colorSource().isEmpty() || dynamicImage(v) && !GridBatch.tile(v);
     }
 
     /** The variable glyph drawn in a {@link #twinned} visual's box when its value names such a picture. */
@@ -1937,6 +1937,11 @@ final class DisplayRenderer {
     static Dynamic image(Prepared p, UnaryOperator<String> variables, RenderMode mode, ImageCatalog catalog) {
         float scale = mode == RenderMode.ENHANCED ? MENU_GAIN : 1;
         var v = p.visual;
+        if (GridBatch.tile(v)) {
+            var tile = catalog.local(variables.apply(v.source()));
+            return new Dynamic(new Vector3f(p.sx * scale, p.sy * scale, p.sz * scale),
+                tile == null ? ItemStack.EMPTY : planeStack(GridBatch.model(v, tile), 0xFFFFFF));
+        }
         var image = catalog.find(variables.apply(v.source()));
         if (image == null || image.glyph()) return new Dynamic(new Vector3f(p.sx * scale, p.sy * scale, p.sz * scale), ItemStack.EMPTY);
         double fx = 1, fy = 1;

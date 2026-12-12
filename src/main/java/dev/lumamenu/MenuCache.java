@@ -15,7 +15,7 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 final class MenuCache {
-    private static final int FORMAT = 7;
+    private static final int FORMAT = 8;
     private static final Gson JSON = new Gson();
     private final Path file;
     /**
@@ -258,8 +258,10 @@ final class MenuCache {
             if (format >= 2 && format < FORMAT) {
                 // Backend migration: keep saved layouts/calibrations, rebuild only derived geometry once.
                 Map<String, Layouts.Page> pages = new LinkedHashMap<>();
-                json.getAsJsonObject("pages").entrySet().forEach(entry ->
-                    pages.put(entry.getKey(), images(JSON.fromJson(entry.getValue(), Layouts.Page.class))));
+                json.getAsJsonObject("pages").entrySet().forEach(entry -> {
+                    var page = JSON.fromJson(entry.getValue(), Layouts.Page.class);
+                    pages.put(entry.getKey(), format < 5 ? images(page) : page);
+                });
                 List<Calibration.Mapping> mappings = new ArrayList<>();
                 for (String key : json.getAsJsonObject("profiles").keySet()) {
                     String[] fields = key.split("/");
