@@ -1,6 +1,8 @@
 package dev.lumamenu;
 
+import com.github.retrooper.packetevents.resources.ResourceLocation;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPostEffects;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBossBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerClearTitles;
@@ -62,6 +64,9 @@ final class HudMask {
         /** What the server thread last asked for; a hide or show task that arrives after the other is skipped. */
         volatile boolean wanted;
         boolean hidden;
+        List<ResourceLocation> effects = List.of();
+        volatile boolean wantDepth;
+        boolean marking;
         boolean crosshair;
         Component actionBar;
         long actionBarTime;
@@ -73,6 +78,34 @@ final class HudMask {
     HudMask(Wire wire) { this.wire = wire; }
 
     private State state(Object user) { return states.computeIfAbsent(user, key -> new State()); }
+
+    // POST_EFFECTS replaces the whole list. Keep the latest server list, never persist a menu effect on the player.
+    List<ResourceLocation> effects(Object user, List<ResourceLocation> effects) {
+        State state = state(user);
+        state.effects = List.copyOf(effects);
+        return markedEffects(state);
+    }
+
+    private static List<ResourceLocation> markedEffects(State state) {
+        if (!state.marking) return state.effects;
+        ResourceLocation marker = new ResourceLocation(ResourceNamespace.id("menu_depth"));
+        if (state.effects.contains(marker)) return state.effects;
+        var result = new ArrayList<>(state.effects);
+        result.add(marker);
+        return result;
+    }
+
+    // Only the world rig needs a mask: a modded client draws the menu after GUI blur.
+    void markDepth(Object user, boolean enabled) {
+        State state = enabled ? state(user) : states.get(user);
+        if (state == null || state.wantDepth == enabled) return;
+        state.wantDepth = enabled;
+        wire.run(user, () -> {
+            if (states.get(user) != state || state.wantDepth != enabled || state.marking == enabled) return;
+            state.marking = enabled;
+            wire.send(user, new WrapperPlayServerPostEffects(markedEffects(state)));
+        });
+    }
 
     /** Server thread: a menu opened. {@code crosshair}: the HUD crosshair rides the action bar. */
     void hide(Object user, boolean crosshair) {

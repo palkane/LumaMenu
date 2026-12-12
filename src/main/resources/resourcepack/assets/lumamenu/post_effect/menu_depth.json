@@ -1,0 +1,9 @@
+{
+  "targets": {"marked": {}},
+  "passes": [
+    {"vertex_shader": "minecraft:core/screenquad", "fragment_shader": "lumamenu:post/menu_depth",
+     "inputs": [{"sampler_name": "In", "target": "minecraft:main", "bilinear": false}, {"sampler_name": "Depth", "target": "minecraft:main", "use_depth_buffer": true, "bilinear": false}], "output": "marked"},
+    {"vertex_shader": "minecraft:core/screenquad", "fragment_shader": "lumamenu:post/copy",
+     "inputs": [{"sampler_name": "In", "target": "marked", "bilinear": false}], "output": "minecraft:main"}
+  ]
+}
