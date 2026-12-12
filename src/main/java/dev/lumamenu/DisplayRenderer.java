@@ -1540,14 +1540,11 @@ final class DisplayRenderer {
         var anchor = Camera.of(new Look(shot.end.yaw, shot.end.pitch)).offset(shot.camBody.riderAboveEye());
         var at = backdrop(backdropDepth(shot.config), anchor);
         send(player, new WrapperPlayServerEntityMetadata(shot.backdrop, List.of(
-            new EntityData<>(10, EntityDataTypes.INT, 0),
             new EntityData<>(11, EntityDataTypes.VECTOR3F, at[0]),
             new EntityData<>(12, EntityDataTypes.VECTOR3F, at[1]),
             new EntityData<>(15, EntityDataTypes.BYTE, (byte) 3),
             new EntityData<>(16, EntityDataTypes.INT, FULL_LIGHT),
             new EntityData<>(18, EntityDataTypes.FLOAT, 0f),
-            new EntityData<>(20, EntityDataTypes.FLOAT, 0f),
-            new EntityData<>(21, EntityDataTypes.FLOAT, 0f),
             new EntityData<>(23, EntityDataTypes.ADV_COMPONENT, PANEL),
             new EntityData<>(24, EntityDataTypes.INT, 8192),
             new EntityData<>(25, EntityDataTypes.INT, shot.config.backdrop()))));
@@ -1575,14 +1572,11 @@ final class DisplayRenderer {
             new Location(first.x, first.y + shot.camBody.height, first.z, 0, 0), 0, 0, new Vector3d(0, 0, 0)));
         var at = veilAt(shot, first.pitch);
         send(shot.player, new WrapperPlayServerEntityMetadata(shot.veil, List.of(
-            new EntityData<>(10, EntityDataTypes.INT, 0),
             new EntityData<>(11, EntityDataTypes.VECTOR3F, at[0]),
             new EntityData<>(12, EntityDataTypes.VECTOR3F, at[1]),
             new EntityData<>(15, EntityDataTypes.BYTE, (byte) 3),
             new EntityData<>(16, EntityDataTypes.INT, FULL_LIGHT),
             new EntityData<>(18, EntityDataTypes.FLOAT, 0f),
-            new EntityData<>(20, EntityDataTypes.FLOAT, 0f),
-            new EntityData<>(21, EntityDataTypes.FLOAT, 0f),
             new EntityData<>(23, EntityDataTypes.ADV_COMPONENT, PANEL),
             new EntityData<>(24, EntityDataTypes.INT, 8192),
             new EntityData<>(25, EntityDataTypes.INT, 0))));
@@ -1983,18 +1977,16 @@ final class DisplayRenderer {
         Dynamic dynamic = dynamicImage(p.visual) ? image(p, variables, mode, catalog) : null;
         DynamicGlyph live = dynamicGlyph(p.visual) ? glyph(p, variables, mode, catalog) : null;
         // A plane spans its local x from 0, so narrowing it keeps the left edge where it was.
+        // Display teleport duration and culling width/height stay at vanilla zero for the entire entity lifetime.
         double share = fill(p.visual, variables);
         List<EntityData<?>> data = new ArrayList<>(List.of(
-            new EntityData<>(10, EntityDataTypes.INT, 0),
             new EntityData<>(11, EntityDataTypes.VECTOR3F, translation),
             new EntityData<>(12, EntityDataTypes.VECTOR3F, dynamic != null ? dynamic.scale()
                 : live != null ? live.scale() : new Vector3f((float) (p.sx * scale * Math.max(share, 1e-4)), p.sy * scale, p.sz * scale)),
             new EntityData<>(13, EntityDataTypes.QUATERNION, new Quaternion4f(p.qx, p.qy, p.qz, p.qw)),
             new EntityData<>(15, EntityDataTypes.BYTE, (byte) 3),
             new EntityData<>(16, EntityDataTypes.INT, brightness(p, mode)),
-            new EntityData<>(18, EntityDataTypes.FLOAT, 0f),
-            new EntityData<>(20, EntityDataTypes.FLOAT, 0f),
-            new EntityData<>(21, EntityDataTypes.FLOAT, 0f)));
+            new EntityData<>(18, EntityDataTypes.FLOAT, 0f)));
         Layouts.Visual v = p.visual;
         if (v.inventoryPose()) {
             // ItemDisplay turns the item 180 degrees about Y after our transformation; undo it so the GUI pose faces us.
