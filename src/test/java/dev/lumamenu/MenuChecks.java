@@ -3429,7 +3429,7 @@ public final class MenuChecks {
             "papi, skript with {uuid}, state, external and literal variables expand in declaration order");
         check(GsonComponentSerializer.gson().serialize(host.body(client.id)).contains("VIP MAX"),
             "tooltips expand variables, then inline %placeholders%");
-        check(!shown.apply("overlabel") && !shown.apply("innerlabel"), "visible-if false spawns the displays empty");
+        check(!shown.apply("overlabel") && !shown.apply("innerlabel"), "visible-if false hides the displays");
         java.util.function.IntPredicate background = argb -> sent.stream()
             .filter(WrapperPlayServerEntityMetadata.class::isInstance).map(WrapperPlayServerEntityMetadata.class::cast)
             .flatMap(m -> m.getEntityMetadata().stream()).anyMatch(d -> d.getIndex() == 25 && d.getValue().equals(argb));
@@ -3444,7 +3444,9 @@ public final class MenuChecks {
         click.accept(100, 60);
         check(shown.apply("T 你好 Alice MAX 开启 完成 none [已切换] testserver") && shown.apply("overlabel") && shown.apply("innerlabel"),
             "toggle and notice apply after the chain; text and visible-if update in place");
-        check(sent.stream().noneMatch(WrapperPlayServerSpawnEntity.class::isInstance), "state changes respawn nothing");
+        check(sent.stream().filter(WrapperPlayServerSpawnEntity.class::isInstance).count() >= 2
+            && sent.stream().noneMatch(WrapperPlayServerDestroyEntities.class::isInstance),
+            "newly visible nodes spawn; existing displays stay in place");
         check(background.test(0xFF556677) && shown.apply("\"color\":\"#556677\",\"text\":\"edgetext\""),
             "variable colors update in place when their value changes");
         click.accept(226, 130);
@@ -4728,6 +4730,19 @@ public final class MenuChecks {
             "a tab switch over a shared frame only updates what differs: " + tabChange.size() + " vs " + alone.size());
         System.out.println("Page change packets: demo route " + reconciled + " vs fresh " + fresh
             + "; tab switch " + tabChange.size() + " vs fresh " + alone.size());
+        var deferred = new Client();
+        List<PacketWrapper<?>> lazy = new ArrayList<>();
+        var renderer = displays((p, packet) -> lazy.add(packet));
+        renderer.show(deferred.player, two.subList(0, 3), s -> s, RenderMode.COMPATIBLE, false, Set.of(0, 1, 2), null);
+        check(live(lazy).size() == 2, "only the rig spawns for an initially hidden page");
+        int initial = lazy.size();
+        renderer.refresh(deferred.player, s -> s, Set.of(2));
+        check(lazy.size() == initial + 5 && live(lazy).size() == 4 && lazy.getLast() instanceof WrapperPlayServerSetPassengers,
+            "two reveals share a single mount packet");
+        renderer.refresh(deferred.player, s -> s, Set.of(2));
+        check(lazy.size() == initial + 5, "an unchanged refresh sends nothing");
+        renderer.close(deferred.player);
+        check(live(lazy).isEmpty(), "closing with a still-hidden slot removes all displays");
     }
 
     private static final String ANIM_PAGE = """
