@@ -693,6 +693,12 @@ final class DisplayRenderer {
                 Prepared p = choose(prepared.get(i), variables);
                 view.prepared.set(i, p);
                 view.types[i] = type(p.visual);
+                // Mod scenes need every announced ID. Animated slots need their initial transform.
+                if (hidden.contains(i) && !overlay && (view.anim == null || !view.anim.slots.containsKey(i))) {
+                    view.hidden[i] = true;
+                    target.add(null);
+                    continue;
+                }
                 List<EntityData<?>> data = metadata(p, variables, mode, view.anchor, images);
                 if (hidden.contains(i)) {
                     view.hidden[i] = true;
@@ -713,6 +719,7 @@ final class DisplayRenderer {
             for (int i = 0; i < prepared.size(); i++) {
                 int id = view.ids[i];
                 var data = target.get(i);
+                if (data == null) continue;
                 if (from != null && from[i] >= 0) {
                     var changed = changes(previous.state[from[i]], data);
                     view.state[i] = previous.state[from[i]];
@@ -784,6 +791,7 @@ final class DisplayRenderer {
         boolean[] taken = new boolean[previous.ids.length];
         Shape[] shapes = new Shape[target.size()];
         for (int i = 0; i < from.length; i++) {
+            if (target.get(i) == null) continue;
             Set<Integer> indices = new HashSet<>();
             Object translation = null;
             for (var data : target.get(i)) {
@@ -799,7 +807,7 @@ final class DisplayRenderer {
                 }
         }
         for (int i = 0; i < from.length; i++) {
-            if (from[i] >= 0) continue;
+            if (from[i] >= 0 || target.get(i) == null) continue;
             var free = byShape.get(shapes[i]);
             while (free != null && !free.isEmpty()) {
                 int j = free.poll();
@@ -847,7 +855,7 @@ final class DisplayRenderer {
     /** After a reconciled page change: the previous page's displays nobody took over go; the rig stays. */
     private void retire(View previous, Set<Integer> kept) {
         if (!previous.player.isOnline()) return;
-        int[] gone = Arrays.stream(previous.ids).filter(id -> !kept.contains(id)).toArray();
+        int[] gone = Arrays.stream(previous.spawned()).filter(id -> !kept.contains(id)).toArray();
         if (gone.length > 0) send(previous.player, new WrapperPlayServerDestroyEntities(gone));
         if (previous.overlay) send(previous.player, ClientMods.end(previous.serial));
     }
@@ -927,9 +935,26 @@ final class DisplayRenderer {
         if (view == null || view.player != player) return;
         if (view.pending) { view.variables = variables; view.hiddenSet = Set.copyOf(hidden); return; }
         if (view.anim != null) view.anim.variables = variables;
+        Location reveal = null;
         for (int i = 0; i < view.prepared.size(); i++) {
             Prepared p = view.prepared.get(i);
             Prepared next = choose(view.base.get(i), variables);
+            if (view.state[i] == null && view.hidden[i] && view.shot == null && !view.overlay) {
+                if (hidden.contains(i)) continue;
+                if (reveal == null) {
+                    var eye = player.getEyeLocation();
+                    reveal = new Location(eye.getX(), eye.getY() + view.body.riderAboveEye(), eye.getZ(), 0, 0);
+                }
+                view.prepared.set(i, next);
+                view.types[i] = type(next.visual);
+                view.texts[i] = changing(next.visual, variables);
+                var data = metadata(next, variables, view.mode, view.anchor, images);
+                merge(view.state[i] = new LinkedHashMap<>(), data);
+                view.hidden[i] = false;
+                send(player, new WrapperPlayServerSpawnEntity(view.ids[i], UUID.randomUUID(), view.types[i], reveal, 0, 0, new Vector3d(0, 0, 0)));
+                send(player, new WrapperPlayServerEntityMetadata(view.ids[i], data));
+                continue;
+            }
             if (!next.visual.kind().equals(p.visual.kind())) {
                 respawn(view, i, next, variables, hidden.contains(i));
                 continue;
@@ -980,6 +1005,11 @@ final class DisplayRenderer {
             if (text.equals(view.texts[i])) continue;
             update(view, i, List.of(new EntityData<>(23, EntityDataTypes.ADV_COMPONENT, content(p.visual, variables))));
             view.texts[i] = text;
+        }
+        if (reveal != null) {
+            int[] mounted = view.mounted();
+            riding.put(player.getUniqueId(), new Riding(player.getEntityId(), mounted));
+            selfMount.accept(player, mounted);
         }
     }
 
@@ -2118,17 +2148,32 @@ final class DisplayRenderer {
             state = new Map[prepared.size()];
             for (int i = 0; i < ids.length; i++) ids[i] = IDS.decrementAndGet();
         }
+        int[] spawned() {
+            if (overlay || shot != null) return ids;
+            int[] result = ids;
+            int n = 0;
+            for (int i = 0; i < ids.length; i++) {
+                if (state[i] == null && hidden[i]) {
+                    if (result == ids) result = ids.clone();
+                } else if (result != ids) result[n++] = ids[i];
+                else n++;
+            }
+            return result == ids ? ids : Arrays.copyOf(result, n);
+        }
         int[] mounted() {
             if (overlay) return ids.clone();
-            int[] result = Arrays.copyOf(new int[]{foot}, ids.length + 1);
-            System.arraycopy(ids, 0, result, 1, ids.length);
+            int[] active = spawned();
+            int[] result = new int[active.length + 1];
+            result[0] = foot;
+            System.arraycopy(active, 0, result, 1, active.length);
             return result;
         }
         int[] all() {
             if (overlay) return ids.clone();
-            int[] result = Arrays.copyOf(ids, ids.length + 2);
-            result[ids.length] = foot;
-            result[ids.length + 1] = camera;
+            int[] active = spawned();
+            int[] result = Arrays.copyOf(active, active.length + 2);
+            result[active.length] = foot;
+            result[active.length + 1] = camera;
             return result;
         }
     }
