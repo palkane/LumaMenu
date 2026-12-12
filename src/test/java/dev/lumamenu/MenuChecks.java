@@ -2543,6 +2543,15 @@ public final class MenuChecks {
     }
 
     private static void text() throws Exception {
+        var cache = new TextLayout.Cache();
+        var base = TextLayout.Format.DEFAULT;
+        var title = cache.component("&lTitle", 0xFFAA00, base, "");
+        check(title == cache.component("&lTitle", 0xFFAA00, base, ""), "identical titles reuse their layout");
+        check(!title.equals(cache.component("&lTitle", 0xFFAA00, base, "example:alternate"))
+            && !title.equals(cache.component("&lTitle", 0xAABBCC, base, "")), "font and color do not leak across variants");
+        cache.component("Aa", 0, base, "");
+        check(cache.component("BB", 0, base, "").equals(TextLayout.component("BB", 0, base)),
+            "equal string hashes never return a different label");
         near(TextLayout.advance('i', false), 2, "26.3 ascii i advance");
         near(TextLayout.advance(' ', false), 4, "26.3 space advance");
         near(TextLayout.advance('a', true), 7, "bitmap bold adds one pixel");

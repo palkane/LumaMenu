@@ -186,6 +186,35 @@ final class TextLayout {
         return format.wraps() ? format.maxLines : (int) content.chars().filter(c -> c == '\n').count() + 1;
     }
 
+    /** Renderer-local: cache only the immutable result after variable expansion. */
+    static final class Cache {
+        private static final class Slot {
+            String text, font;
+            int color;
+            Format format;
+            Component value;
+        }
+        private final Slot[] slots = new Slot[1024];
+
+        Component component(String text, int color, Format format, String font) {
+            if (text.length() > 256) return TextLayout.component(text, color, format, font);
+            // A collision replaces just one entry. Never allocate a key or a list node on the render path.
+            int hash = ((31 * text.hashCode() + color) * 31 + format.hashCode()) * 31 + font.hashCode();
+            int index = (hash ^ (hash >>> 16)) & (slots.length - 1);
+            Slot slot = slots[index];
+            if (slot != null && color == slot.color && text.equals(slot.text)
+                && format.equals(slot.format) && font.equals(slot.font)) return slot.value;
+            Component result = TextLayout.component(text, color, format, font);
+            if (slot == null) slots[index] = slot = new Slot();
+            slot.text = text;
+            slot.color = color;
+            slot.format = format;
+            slot.font = font;
+            slot.value = result;
+            return result;
+        }
+    }
+
     static Component component(String content, int color, Format format) {
         return component(content, color, format, "");
     }
