@@ -28,7 +28,7 @@ hide-warning: true
 hide-focus-outline: true
 
 # 仅 26.3 服务端和客户端：保留原版背景模糊，按深度让菜单保持清晰。修改后重新导出并合包。
-background-blur: false
+background-blur: true
 
 # 屏幕变化提示：已定位（且未装客户端模组）的玩家，若当前 GUI 高度与定位时测得的不同（改了窗口大小或 GUI 缩放），
 # 菜单正文第一行显示这句提示；高度一致时由资源包文字着色器隐藏，不占点击格子。服务器读不到 FOV，改视野不会提示。

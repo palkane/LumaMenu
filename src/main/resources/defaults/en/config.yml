@@ -34,7 +34,7 @@ hide-warning: true
 hide-focus-outline: true
 
 # 26.3 server and client only: keep vanilla background blur, using depth to protect the menu. Re-export and merge after changing.
-background-blur: false
+background-blur: true
 
 # Screen change notice: for calibrated players without the client mod, when the current GUI height differs from the one
 # measured at calibration (window size or GUI scale changed), the first line of the menu body shows this text; when the

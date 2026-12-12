@@ -33,7 +33,7 @@ LumaMenu 用只发给本人的展示实体绘制菜单，点击和悬停交给�
 
 资源包里有点击区字体、图片模型和几个核心着色器（`gui`、`text`、`item`、`entity`、`position_color`、`position_tex_color`、`glint`）。基础目录是 26.3 的着色器；较旧的客户端由 overlay 按资源包格式换回各自版本的原版着色器，并带上准星、屏幕变化提示、焦点框、隐藏底栏按钮和去模糊的移植版本（`pack.mcmeta` 同时写新旧两套格式字段）。合包工具必须保留 overlay 目录和 `pack.mcmeta` 的 `overlays`，否则旧客户端会加载 26.3 的着色器而出错。增删图片或改了与资源包有关的选项（`hide-warning`、`background-blur`、`hide-focus-outline`、`escape-footer`、`replace-crosshair`、`resource-namespace`）或首次升级到带 `zoom` 的版本后，要重新导出并合包；`/lumamenu reload` 和 `/lumamenu export` 都会重写 zip。
 
-**保留背景模糊（可选）**：服务端和客户端均为 26.3 时，可将 `background-blur` 设为 `true`，重新导出并合包。普通界面沿用客户端的模糊强度；打开菜单时，近处的展示实体保持清晰，后方世界仍然模糊。安装客户端模组时，菜单已在模糊之后绘制，无需标记。默认值 `false` 和旧版本仍使用原有的全局去模糊。
+**保留背景模糊（默认开启）**：服务端和客户端均为 26.3 时生效。配置缺少 `background-blur` 时按 `true` 处理，已有的 `false` 不会被覆盖。升级后首次启用或修改此选项时，需重新导出并合包。普通界面沿用客户端的模糊强度；打开菜单时，近处的展示实体保持清晰，后方世界仍然模糊。安装客户端模组时，菜单已在模糊之后绘制，无需标记。设为 `false` 或使用旧版本时仍全局去除模糊。
 
 开启后，GUI 模糊需要额外保留一份清晰画面，使用世界实体显示菜单时还会多两次全屏处理。判定依据是深度，不是实体 ID：贴近镜头的其他物体也可能保持清晰。改写深度或透明度的光影、覆盖 `minecraft:post_effect/blur.json` 的资源包可能影响效果。
 

@@ -974,7 +974,7 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             config.getBoolean("close-with-escape", true), config.getBoolean("hide-experience-bar", true),
             config.getBoolean("replace-crosshair", false), clicks(config), config.getBoolean("escape-footer", true),
             config.getBoolean("hide-focus-outline", true), benchExclude(config), screenNotice(config),
-            config.getBoolean("zoom", true), config.getBoolean("background-blur", false));
+            config.getBoolean("zoom", true), config.getBoolean("background-blur", true));
     }
     static String screenNotice() { return Messages.tr("notice.screen-change"); }
     /** Plain one-line text: its color carries the calibrated height, so color codes cannot apply. */
