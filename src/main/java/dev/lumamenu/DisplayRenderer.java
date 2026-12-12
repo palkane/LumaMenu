@@ -1998,7 +1998,7 @@ final class DisplayRenderer {
             .build();
     }
 
-    private static List<EntityData<?>> metadata(Prepared p, UnaryOperator<String> variables, RenderMode mode,
+    private List<EntityData<?>> metadata(Prepared p, UnaryOperator<String> variables, RenderMode mode,
                                                 org.joml.Vector3d anchor, ImageCatalog catalog) {
         boolean enhanced = mode == RenderMode.ENHANCED;
         float scale = enhanced ? MENU_GAIN : 1;
@@ -2083,8 +2083,10 @@ final class DisplayRenderer {
         for (var entry : variables.entrySet()) text = text.replace("{" + entry.getKey() + "}", entry.getValue());
         return text;
     }
-    private static Component content(Layouts.Visual v, UnaryOperator<String> variables) {
-        return TextLayout.component(variables.apply(v.content()), color(v, variables), v.text(), v.source());
+    private final TextLayout.Cache layouts = new TextLayout.Cache();
+
+    private Component content(Layouts.Visual v, UnaryOperator<String> variables) {
+        return layouts.component(variables.apply(v.content()), color(v, variables), v.text(), v.source());
     }
 
     static final class View {
