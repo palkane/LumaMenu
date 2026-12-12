@@ -62,7 +62,10 @@ public final class NativeHitChecks {
             providers.add(provider);
             for (int code : provider.getSupportedGlyphs()) {
                 var glyph = provider.getGlyph(code);
-                if (name.equals("hit") && !mutant) check(glyph.info().getAdvance() == 1, "one-unit transparent glyph advance");
+                if (name.equals("hit") && !mutant) {
+                    int width = code < 0xF1200 ? 1 : 2 << ((code - 0xF1200) / 81);
+                    check(glyph.info().getAdvance() == width, "transparent glyph advance: " + width);
+                }
                 if (name.equals("hit_debug") && code != 0xF2FFF)
                     check(glyph.info().getAdvance() == 2, "visible debug glyph advance is width+1 in 26.3");
                 if (name.equals("hit_debug") && code == 0xF2FFF) check(glyph.info().getAdvance() == -1, "debug step back");
