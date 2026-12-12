@@ -3,3 +3,9 @@ build/
 logs/
 __pycache__/
 *.pyc
+
+# >>> 非插件内容：测试与开发脚本不进 GitHub，留在本机，备份到飞牛 github-nonplugin/（tools/fnos-backup/nonplugin-backup.sh）
+/src/nativeCheck/
+/src/test/
+/tools/
+# <<< 非插件内容

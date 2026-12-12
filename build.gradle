@@ -52,7 +52,7 @@ tasks.register('menuChecks', JavaExec) {
     maxHeapSize = '2g'
 }
 // The engine checks run vanilla server code (display transform decomposition), so they need the server jar.
-if (platformClasspath) check.dependsOn menuChecks
+if (platformClasspath && file('src/test').isDirectory()) check.dependsOn menuChecks
 else tasks.named('menuChecks') { doFirst { throw new GradleException('menuChecks needs LUMAMENU_LOCAL_CLASSPATH with the Paper/Leaf 26.3 server jar and its libraries.') } }
 tasks.register('stressChecks', JavaExec) {
     dependsOn testClasses
