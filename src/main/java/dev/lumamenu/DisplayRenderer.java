@@ -143,7 +143,8 @@ final class DisplayRenderer {
 
     static boolean twinned(Layouts.Visual v) {
         if (dynamicImage(v)) return true;
-        if (v.rx() != 0 || v.ry() != 0 || v.rz() != 0 || v.transforms().stream().anyMatch(Transforms.Step::rotated)) return false;
+        if (v.rx() != 0 || v.ry() != 0 || v.rz() != 0 || v.transforms().stream().anyMatch(step -> !step.identity())) return false;
+        if (v.width() != v.height() || v.bx() != 1 || v.by() != 1 || v.bz() != 1) return false;
         if (model(v)) return v.inventoryPose() && v.content().isEmpty() && !v.source().equals("minecraft:player_head");
         if (v.color() != 0xffffff || !v.colorSource().isEmpty()) return false;
         if (v.kind().equals("image")) return v.itemModel().startsWith(VANILLA_ITEM);
@@ -163,6 +164,24 @@ final class DisplayRenderer {
         return new Layouts.Visual(v.id(), "glyph", v.x(), v.y(), v.z(), v.width(), v.height(), v.size(),
             v.color(), ImageCatalog.UNIT.character(), v.source(), "", 0, 0, 0, 1, 1, 1,
             v.transforms(), null, ImageCatalog.UNIT, v.visibleIf(), false, v.colorSource(), "", v.dim());
+    }
+
+    private static boolean animated(Layouts.Page page, Layouts.Visual visual) {
+        if (page.motion().transition() != null) return true;
+        for (var track : page.motion().loops().values())
+            if (visual.id().equals(track.target()) || visual.id().startsWith(track.target() + "/")) return true;
+        return false;
+    }
+
+    static List<Prepared> timelineModels(List<Prepared> prepared, Animations.Plan plan) {
+        List<Prepared> result = null;
+        for (var channel : plan.opening()) for (int slot : channel.slots()) {
+            var p = prepared.get(slot);
+            if (p.icon == null || dynamicImage(p.visual)) continue;
+            if (result == null) result = new ArrayList<>(prepared);
+            result.set(slot, p.withIcon(null));
+        }
+        return result == null ? prepared : result;
     }
 
     static List<Prepared> prepare(Layouts.Page page, Calibration.Mapping mapping) {
@@ -199,7 +218,7 @@ final class DisplayRenderer {
                 cursor = depth * (1 - half - .002);
                 p = flatAt(v, mapping, nx, ny, nz, depth, rotation, half);
             }
-            if (twinned(v)) {
+            if (twinned(v) && (dynamicImage(v) || !animated(page, v))) {
                 // The twin shares the item's depth slot, so swapping one for the other keeps every layer in place.
                 var twin = twin(v);
                 double[] n = flatScale(twin, mapping);
@@ -339,7 +358,7 @@ final class DisplayRenderer {
             cursor = depth + half + .002;
             if (cursor >= 63)
                 throw new IllegalArgumentException(Messages.tr("display-renderer.008", p.visual.id()));
-            result.set(i, orthographic(p, depth).withIcon(original.icon == null ? null : orthographic(original.icon, depth)));
+            result.set(i, orthographic(p, depth).withIcon(original.icon == null || model(original.visual) ? null : orthographic(original.icon, depth)));
         }
         return List.copyOf(result);
     }
@@ -1061,6 +1080,30 @@ final class DisplayRenderer {
 
     static EntityType type(Layouts.Visual v) { return textDisplay(v) ? EntityTypes.TEXT_DISPLAY : EntityTypes.ITEM_DISPLAY; }
 
+    boolean needsLight(List<Prepared> prepared, UnaryOperator<String> values, Set<Integer> hidden) {
+        for (int i = 0; i < prepared.size(); i++) {
+            Prepared p = prepared.get(i);
+            if (hidden.contains(i) || textDisplay(p.visual)) continue;
+            var v = choose(p, values).visual;
+            if (textDisplay(v)) continue;
+            if (dynamicItem(v)) {
+                String id = images.model(values.apply(v.itemModel()));
+                if (!validItem(id)) continue;
+            }
+            if (dynamicImage(v)) {
+                var image = images.find(values.apply(v.source()));
+                if (image == null || image.glyph()) continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static final java.util.regex.Pattern ITEM_KEY = java.util.regex.Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
+    private static boolean validItem(String id) {
+        return !id.equals("minecraft:air") && ITEM_KEY.matcher(id).matches();
+    }
+
     Prepared choose(Prepared p, UnaryOperator<String> variables) {
         if (p.icon == null) return p;
         var v = p.visual;
@@ -1070,8 +1113,9 @@ final class DisplayRenderer {
         MenuIcons.Icon resolved;
         if (model(v)) {
             if (!v.colorSource().isEmpty() && !variables.apply(v.colorSource()).isBlank()) return p;
-            String id = v.itemModel().isEmpty() ? v.source() : variables.apply(v.itemModel());
-            if (id.isBlank() || id.equals("minecraft:player_head")) return p;
+            String id = v.itemModel().isEmpty() || !v.source().startsWith("minecraft:")
+                ? v.source() : variables.apply(v.itemModel());
+            if (!validItem(id) || id.equals("minecraft:player_head")) return p;
             resolved = provider.item(id);
         } else if (v.kind().equals("image")) {
             resolved = provider.item("minecraft:" + v.itemModel().substring(VANILLA_ITEM.length()));
@@ -2079,11 +2123,13 @@ final class DisplayRenderer {
                 else if (v.kind().equals("image")) item = planeStack(v.itemModel(), color(v, variables));
                 else if (dynamicItem(v)) {
                     String model = catalog.model(variables.apply(v.itemModel()));
-                    item = !model.matches("[a-z0-9_.-]+:[a-z0-9/._-]+") ? ItemStack.EMPTY
+                    item = !validItem(model) ? ItemStack.EMPTY
                         : ItemStack.builder().type(ItemTypes.PAPER).amount(1)
                         .component(ComponentTypes.ITEM_MODEL, new ItemModel(new ResourceLocation(model))).build();
                 } else {
-                    var stack = ItemStack.builder().type(ItemTypes.getByName(v.source())).amount(1);
+                    var type = !v.source().startsWith("minecraft:") && !v.itemModel().isEmpty()
+                        ? ItemTypes.PAPER : ItemTypes.getByName(v.source());
+                    var stack = ItemStack.builder().type(type).amount(1);
                     if (!v.itemModel().isEmpty())
                         stack.component(ComponentTypes.ITEM_MODEL, new ItemModel(new ResourceLocation(v.itemModel())));
                     ItemProfile profile = v.kind().equals("item") && !v.content().isEmpty()

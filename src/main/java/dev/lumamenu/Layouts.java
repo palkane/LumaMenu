@@ -29,7 +29,7 @@ final class Layouts {
     /** Single-click actions wait this long for a second click when a control also declares double actions. */
     static final int DOUBLE_CLICK_TICKS = 6;
     /** Element kinds; each element has exactly one of these keys, whose value is the kind's main value. */
-    static final Set<String> ELEMENT_KINDS = Set.of("text", "button", "tab", "item", "block", "image", "rect", "frame",
+    static final Set<String> ELEMENT_KINDS = Set.of("text", "button", "tab", "id", "item", "block", "image", "rect", "frame",
         "line", "panel", "card", "badge", "bar", "group", "grid");
     private static final Set<String> ELEMENT;
     static {
@@ -299,7 +299,7 @@ final class Layouts {
                 List<Control> controls, List<Region> regions, List<HitSurface.Patch> surface,
                 int surfaceOriginX, int surfaceOriginY, int surfaceWidth, int surfaceHeight,
                 int surfaceRows, int surfaceAdvance, int bodyWidth, HitSurface.Chrome chrome,
-                boolean lookDown, Boolean cornerClose, List<String> openEvents, List<String> closeEvents,
+                boolean lookDown, boolean forceLookDown, Boolean cornerClose, List<String> openEvents, List<String> closeEvents,
                 String file, Map<String, Variable> variables, Map<String, String> state,
                 List<Grid> grids, Map<String, Entry> entries, Map<String, Collection> collections,
                 Map<String, String> messages, List<Move> moves, Map<String, Form> forms, Boolean escape,
@@ -360,7 +360,7 @@ final class Layouts {
              int surfaceRows, int surfaceAdvance, int bodyWidth, HitSurface.Chrome chrome,
              boolean lookDown, Boolean cornerClose, List<String> openEvents, List<String> closeEvents, String file) {
             this(id, title, permission, visuals, controls, regions, surface, surfaceOriginX, surfaceOriginY,
-                surfaceWidth, surfaceHeight, surfaceRows, surfaceAdvance, bodyWidth, chrome, lookDown,
+                surfaceWidth, surfaceHeight, surfaceRows, surfaceAdvance, bodyWidth, chrome, lookDown, lookDown,
                 cornerClose, openEvents, closeEvents, file, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         String message(String key) { return messages.getOrDefault(key, key); }
@@ -413,7 +413,7 @@ final class Layouts {
                 HitSurface.compile(nextRegions, surfaceOriginX, surfaceOriginY, surfaceRows),
                 surfaceOriginX, surfaceOriginY, surfaceWidth, surfaceHeight, surfaceRows, surfaceAdvance, bodyWidth,
                 HitSurface.chrome(nextRegions, surfaceOriginX, surfaceOriginY, surfaceWidth, surfaceRows, chrome.row()),
-                lookDown, cornerClose, openEvents, closeEvents, file, variables, state, grids, entries,
+                lookDown, forceLookDown, cornerClose, openEvents, closeEvents, file, variables, state, grids, entries,
                 collections, messages, moves, forms, escape, cinematic, motion, theme);
         }
         boolean cornerClose(boolean fallback) { return cornerClose == null ? fallback : cornerClose; }
@@ -835,9 +835,10 @@ final class Layouts {
         controls.sort(Comparator.comparingDouble(Control::z));
         String title = source.getString("title", root.getString("title", id));
         String permission = source.getString("permission", root.getString("permission", ""));
-        // Unset: look down exactly when an ItemDisplay is on the page.
-        boolean lookDown = bool(source, "look-down", bool(root, "look-down",
-            visuals.stream().anyMatch(v -> ITEM_DISPLAYS.contains(v.kind()))));
+        // This flag only selects the possible profiles. The actual camera depends on visible, resolved items.
+        boolean force = bool(source, "look-down", bool(root, "look-down", false));
+        boolean lookDown = force || (!source.contains("look-down") && !root.contains("look-down")
+            && visuals.stream().anyMatch(v -> ITEM_DISPLAYS.contains(v.kind())));
         Object corner = source.contains("corner-close") ? source.get("corner-close") : root.get("corner-close");
         if (corner != null && !(corner instanceof Boolean)) throw new IllegalArgumentException(Messages.tr("layouts.066"));
         Object escape = source.contains("close-with-escape") ? source.get("close-with-escape") : root.get("close-with-escape");
@@ -863,7 +864,7 @@ final class Layouts {
         Page page = new Page(id, title, permission, visuals, controls, regions,
             surface, originX, originY,
             (int) width, (int) height + reach, rows, advance, bodyWidth,
-            HitSurface.chrome(regions, originX, originY, (int) width, rows, reach / 9), lookDown, (Boolean) corner,
+            HitSurface.chrome(regions, originX, originY, (int) width, rows, reach / 9), lookDown, force, (Boolean) corner,
             openEvents, closeEvents, file, referenced(visuals, controls,
                 java.util.stream.Stream.concat(openEvents.stream(), closeEvents.stream()).toList(), template.variables(),
                 template, grids, moves),
@@ -994,16 +995,24 @@ final class Layouts {
             ConfigurationSection node = section(parent, name, true);
             keys(node, ELEMENT);
             if (bool(node, "hidden", false)) continue;
-            String kind = kind(id, node);
+            String key = kind(id, node);
+            String itemValue = switch (key) {
+                case "id", "item", "block" -> node.getString(key, "");
+                default -> "";
+            };
+            boolean variableId = itemValue.contains("{");
+            if ((key.equals("id") || variableId) && node.contains("model"))
+                throw new IllegalArgumentException(Messages.tr("layouts.041", id));
+            String kind = key.equals("id") || variableId || (key.equals("block") && itemValue.contains(":")
+                && !itemValue.startsWith("minecraft:")) ? "item" : key;
             Object showIf = node.get("show-if");
             if (showIf != null && !(showIf instanceof String))
                 throw new IllegalArgumentException(Messages.tr("layouts.054", id));
             String condition = (String) showIf;
             // An item from another namespace than minecraft is a CraftEngine item sharing that ID.
             String craftEngineItem = null;
-            String itemValue = kind.equals("item") ? node.getString("item", "") : "";
-            if (itemValue.contains(":") && !itemValue.startsWith("minecraft:") && !node.contains("model")) {
-                craftEngineItem = node.getString("item", "");
+            if (!variableId && itemValue.contains(":") && !itemValue.startsWith("minecraft:") && !node.contains("model")) {
+                craftEngineItem = itemValue;
                 if (!craftEngineItem.matches("[a-z0-9_.-]+:[a-z0-9/._-]+") || craftEngineItem.contains(".."))
                     throw new IllegalArgumentException(Messages.tr("layouts.056", id));
                 if (node.contains("color") || node.contains("bounds") || node.contains("tintable"))
@@ -1186,8 +1195,8 @@ final class Layouts {
             java.util.function.UnaryOperator<Visual> tinted = v -> colorTemplate.isEmpty() ? v : v.colored(colorTemplate);
             double[] bounds = numbers(node, "bounds", 3, new double[]{1, 1, 1}, .01, 16);
             double bx = bounds[0], by = bounds[1], bz = bounds[2];
-            String source = model ? node.getString(kind, "") : "";
-            String itemModel = node.getString("model", "");
+            String source = variableId ? "minecraft:paper" : itemValue;
+            String itemModel = variableId ? itemValue : node.getString("model", "");
             if (craftEngineItem != null) {
                 source = "minecraft:paper";
                 itemModel = catalog.craftEngine().item(CraftEngineImages.PREFIX + "item/" + craftEngineItem);
@@ -1381,7 +1390,8 @@ final class Layouts {
                     if (source.isEmpty()) throw new IllegalArgumentException(Messages.tr("layouts.028", id));
                     DisplayRenderer.validateSource(kind, source, dynamicModel ? "" : itemModel);
                     Visual item = visual(id, kind, x, y, z, width, height, size, color,
-                        profile, source, itemModel, stretchedModel ? 0 : rx, stretchedModel ? 0 : ry,
+                        profile, key.equals("id") && craftEngineItem != null ? craftEngineItem : source,
+                        itemModel, stretchedModel ? 0 : rx, stretchedModel ? 0 : ry,
                         stretchedModel ? 0 : rz, bx, by, bz);
                     if (!tints.isEmpty()) item = item.colored(tints);
                     if (bool(node, "dim", false)) item = item.dimmed();

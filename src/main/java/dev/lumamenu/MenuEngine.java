@@ -867,10 +867,11 @@ final class MenuEngine implements LumaMenuApi {
         var base = mapping(session.player.getUniqueId());
         var zoom = zoom(session.player.getUniqueId(), base, page);
         var mapping = zoom.drawn(base);
-        if (entities) session.down = host.look(session.player, page.lookDown() && session.mode == RenderMode.COMPATIBLE);
+        // Level and downward views share the same flattened geometry; only the camera rig differs.
+        boolean profileDown = page.lookDown() && session.mode == RenderMode.COMPATIBLE;
         double[] shifts = page.shifts(values::apply);
         Placed placed = shifts == null ? null : placements.computeIfAbsent(new Placement(page.id(), mapping.key(),
-            session.mode, session.down, Arrays.stream(shifts).boxed().toList()), key -> {
+            session.mode, profileDown, Arrays.stream(shifts).boxed().toList()), key -> {
                 Layouts.Page moved = page.moved(shifts);
                 return new Placed(moved, MenuCache.prepare(moved, mapping, session.mode), new HashMap<>());
             });
@@ -891,13 +892,18 @@ final class MenuEngine implements LumaMenuApi {
             tips.put(i, tip);
             if (control.clickable() && control.acts()) acting.put(i, control);
         }
-        var cached = placed == null ? entry(session.player, mapping, page, session.mode, session.down) : null;
+        var cached = placed == null ? entry(session.player, mapping, page, session.mode, profileDown) : null;
         var prepared = placed == null ? cached.prepared() : placed.prepared();
+        var timeline = session.timeline != null && session.timeline.page.equals(Themes.base(page.id()))
+            ? session.timeline.plan(page) : null;
+        if (timeline != null) prepared = DisplayRenderer.timelineModels(prepared, timeline);
+        var cinematic = page.cinematic() != null && host.cinematic(session.player) ? page.cinematic() : null;
+        boolean down = profileDown && cinematic == null && (page.forceLookDown() || displays.needsLight(prepared, values, hiddenVisuals));
+        boolean reframe = entities || down != session.down;
+        if (reframe) session.down = host.look(session.player, down);
         if (session.waitStand) { /* displays are built once the viewer stands */ }
-        else if (entities) displays.show(session.player, prepared, values, session.mode, session.down, hiddenVisuals,
-            clients.screen(id), host.cinematic(session.player) ? page.cinematic() : null,
-            session.timeline != null && session.timeline.page.equals(Themes.base(page.id())) ? session.timeline.plan(page) : Animations.plan(page),
-            mapping);
+        else if (reframe) displays.show(session.player, prepared, values, session.mode, session.down, hiddenVisuals,
+            clients.screen(id), cinematic, timeline != null ? timeline : Animations.plan(page), mapping);
         else displays.move(session.player, prepared, values, hiddenVisuals);
         boolean corner = page.cornerClose(host.cornerClose());
         boolean escape = page.closeWithEscape(host.closeWithEscape());
@@ -906,7 +912,7 @@ final class MenuEngine implements LumaMenuApi {
         var canvasHit = placed != null ? placed.hits().computeIfAbsent(Set.copyOf(hiddenControls), hidden ->
                 HitGeometry.compile(placed.page(), mapping, placed.prepared(), compiled.rotationHitStep(), session.mode, hidden))
             : hiddenControls.isEmpty() ? cached.hit()
-            : hiddenHits.computeIfAbsent(new HiddenHit(page.id(), mapping.key(), session.mode, session.down,
+            : hiddenHits.computeIfAbsent(new HiddenHit(page.id(), mapping.key(), session.mode, profileDown,
                 Set.copyOf(hiddenControls)), key -> HitGeometry.compile(page, mapping,
                 cached.prepared(), compiled.rotationHitStep(), session.mode, key.hidden()));
         var frame = frame(id);

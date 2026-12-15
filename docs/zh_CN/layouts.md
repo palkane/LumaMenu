@@ -59,13 +59,15 @@ pages:
 | `bar` | `0..1`、`a/b` 或 `n%` | `size` | 进度条（可用变量）。 |
 | `rect` / `line` / `frame` | 颜色 | `size` / `thickness` | 纯色平面；`frame` 画四边。 |
 | `group` | 子元素 | | 子元素一起移动；`at` 可写 `'{变量}'`（自身与上下级不能有 `turn`/`stretch`）。 |
-| `item` / `block` | 物品 ID | `model` `profile` `tints` `bounds` `dim` | 未旋转、正方形、无 `profile`/`tints`/`bounds`、非变量时，按物品栏图标的可见面画成 TextDisplay（每面一个，显示玩家资源包里的真实贴图，光照与物品栏一致，不受世界光照和光影影响；需开启 `block-icons`）。其余情况为物品展示实体：旋转或缩放过的、`model: '{变量}'`、玩家头、被页面 `motion` 循环移动的、随世界变化的指南针/时钟、默认带附魔光效的物品、箱子/头颅/砧/盾牌等特殊模型，以及一页面实体超过 256 个时。`minecraft:` 以外带命名空间的 ID 是 CraftEngine 物品；只有一张贴图的 CraftEngine 物品画成字形（`model: '{变量}'` 的值是这种物品时也一样）。`profile` 用于 `minecraft:player_head`；`dim: true` 显示为变黑图标。 |
+| `id` / `item` / `block` | 物品或方块 ID | `profile` `tints` `bounds` `dim` | 推荐 `{id: 'minecraft:stone', at: [100, 80]}` 或 `{id: '{reward}', at: [100, 80]}`。其他命名空间按 CraftEngine 物品 ID 解析。旧 `item` 仍可配 `model`；`id` 不与 `model` 同写。`profile` 仅用于玩家头；`dim: true` 显示为暗色。 |
 | `image` | 图片 | `size` `tintable` | `images/` 下的 PNG、`minecraft:item/…` / `minecraft:block/…` 贴图、`craftengine:image/<id>`、`craftengine:item/<id>`、`craftengine:<包>/<路径>`，或 `'{变量}'`（images 下的 PNG、CraftEngine 贴图或平面物品）。按原比例放进框内。除原版贴图外都用 TextDisplay 字形绘制，不受世界光照影响；PNG 超过 256 像素会自动切块，高度超过 512 的只能作固定来源。 |
 | `grid` | 间距 | `size` `color` | 调试用的坐标线，不是物品网格。 |
 
 通用字段：`at`、`layer`、`size: [w, h]`（任一边可写 `auto`）、`zoom`（等比，0.01..100）、`stretch: [x, y, z]`、`turn: [x, y, z]`（度）、`hidden: true`（不编译）、`show-if: '{变量}'`（必须得到 `true`/`false`，group 子元素继承）、`color`（`'#RRGGBB'`、`'@令牌'` 或 `'{变量}'`）、`click`、`double-click`、`hint`（字符串或列表，可用 `&` 颜色）、`permission`、`passive: true`（只显示不可点）。
 
-只有 `text`、`button`、`tab`、`card`、`item`、`block`、`image` 能写 `click`/`hint`。每页最多 256 个显示实体。
+兼容模式优先用已注册图标服务提供的普通方形物品图标。缺图、玩家头、实例染色、旋转、拉伸或动效保留 ItemDisplay。默认仅有可见、非空的物品展示实体时才会低头，刷新时重新判断；显式 `look-down: true` 或 `false` 可覆盖。增强模式下物品与方块默认使用 ItemDisplay，不自动低头。
+
+只有 `text`、`button`、`tab`、`card`、`id`、`item`、`block`、`image` 能写 `click`/`hint`。每页最多 256 个显示实体。
 
 ## 主题
 

@@ -59,13 +59,15 @@ Every element has exactly one **kind key**, whose value is the kind's main value
 | `bar` | `0..1`, `a/b` or `n%` | `size` | Progress bar (variables allowed). |
 | `rect` / `line` / `frame` | colour | `size` / `thickness` | Flat colour; `frame` draws four edges. |
 | `group` | child elements | | Children move together; `at` may be `'{variable}'` (no `turn`/`stretch` on it or around it). |
-| `item` / `block` | item ID | `model` `profile` `tints` `bounds` `dim` | Unturned, square, without `profile`/`tints`/`bounds` and not variable: drawn as TextDisplays from the visible faces of its inventory icon (one per face, showing the real texture of the player's pack, lit like the inventory and untouched by world light or shader packs; needs `block-icons`). Otherwise an item display: turned or scaled ones, `model: '{variable}'`, player heads, elements a page `motion` loop moves, compasses and clocks (they follow the world), items shining by default, special models such as chests, skulls, anvils and shields, and when a page would exceed 256 displays. A namespaced ID other than `minecraft:` is a CraftEngine item; a CraftEngine item drawn from a single texture is shown as a glyph (also when `model: '{variable}'` names one). `profile` is for `minecraft:player_head`; `dim: true` shows a darkened icon. |
+| `id` / `item` / `block` | item or block ID | `profile` `tints` `bounds` `dim` | Use `{id: 'minecraft:stone', at: [100, 80]}` or `{id: '{reward}', at: [100, 80]}`. Other namespaces refer to CraftEngine items. `item` still accepts `model`; do not combine `id` and `model`. `profile` is for player heads; `dim: true` darkens an icon. |
 | `image` | image | `size` `tintable` | A PNG in `images/`, a `minecraft:item/…` / `minecraft:block/…` texture, `craftengine:image/<id>`, `craftengine:item/<id>`, `craftengine:<pack>/<path>`, or `'{variable}'` (a PNG in `images/`, a CraftEngine texture or flat item). Fitted into the box keeping its aspect. Everything but vanilla textures is drawn as a TextDisplay glyph, unaffected by world lighting; PNGs over 256 pixels are split into tiles, and those taller than 512 can only be fixed sources. |
 | `grid` | spacing | `size` `color` | Coordinate lines for debugging, not an item grid. |
 
 Common keys: `at`, `layer`, `size: [w, h]` (either may be `auto`), `zoom` (uniform, 0.01..100), `stretch: [x, y, z]`, `turn: [x, y, z]` (degrees), `hidden: true` (not compiled), `show-if: '{variable}'` (must give `true`/`false`; group children inherit it), `color` (`'#RRGGBB'`, `'@token'` or `'{variable}'`), `click`, `double-click`, `hint` (a string or list, `&` colours allowed), `permission`, `passive: true` (shown, not clickable).
 
-Only `text`, `button`, `tab`, `card`, `item`, `block` and `image` take `click`/`hint`. A page holds at most 256 display entities.
+Compatible mode prefers a registered icon provider for square inventory icons. Missing icons, player heads, instance tints, rotations, stretches and animation targets keep their item displays. By default the camera looks down only for visible nonempty item displays, including on refresh. Override with `look-down: true` or `false`. Enhanced mode uses item displays for items and blocks by default and never auto-steers down.
+
+Only `text`, `button`, `tab`, `card`, `id`, `item`, `block` and `image` take `click`/`hint`. A page holds at most 256 display entities.
 
 ## Themes
 
