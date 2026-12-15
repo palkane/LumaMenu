@@ -95,8 +95,8 @@ final class DisplayRenderer {
 
     /**
      * Every layout-to-camera calculation in this record happens at reload/calibration, never open. {@code icon}: for a
-     * variable image, the same box drawn as a variable glyph ({@link #twin}), shown instead while the value
-     * names a picture drawn by a TextDisplay (see {@link #choose}); null otherwise.
+     * variable image or eligible inventory icon, the alternate glyph geometry ({@link #twin}).
+     * The actual glyph is resolved by {@link #choose} for the viewer, never cached in the layout.
      */
     record Prepared(Layouts.Visual visual, double depth, double side, double up,
                     float sx, float sy, float sz, float tx, float ty, float tz,
@@ -138,9 +138,28 @@ final class DisplayRenderer {
         }
     }
 
-    static boolean twinned(Layouts.Visual v) { return dynamicImage(v); }
+    private static final String VANILLA_ITEM = ImageCatalog.MODEL_PREFIX + "vanilla/item/";
+    private static final CraftEngineImages.Glyph ICON_BOX = new CraftEngineImages.Glyph("", "", -4.5, 0, 5.5, 10);
+
+    static boolean twinned(Layouts.Visual v) {
+        if (dynamicImage(v)) return true;
+        if (v.rx() != 0 || v.ry() != 0 || v.rz() != 0 || v.transforms().stream().anyMatch(Transforms.Step::rotated)) return false;
+        if (model(v)) return v.inventoryPose() && v.content().isEmpty() && !v.source().equals("minecraft:player_head");
+        if (v.color() != 0xffffff || !v.colorSource().isEmpty()) return false;
+        if (v.kind().equals("image")) return v.itemModel().startsWith(VANILLA_ITEM);
+        if (!v.kind().equals("glyph")) return false;
+        var provider = MenuIcons.provider();
+        return provider != null && (dynamicGlyph(v) || (v.itemModel().startsWith("images/")
+            && provider.picture(v.itemModel().substring(7)) != null));
+    }
 
     static Layouts.Visual twin(Layouts.Visual v) {
+        if (!dynamicImage(v)) {
+            double side = Math.min(v.width(), v.height());
+            return new Layouts.Visual(v.id(), "glyph", v.x(), v.y(), v.z(), side, side, v.size(),
+                0xffffff, "", "", "", 0, 0, 0, 1, 1, 1, v.transforms(), null, ICON_BOX,
+                v.visibleIf(), false, "", "", v.dim());
+        }
         return new Layouts.Visual(v.id(), "glyph", v.x(), v.y(), v.z(), v.width(), v.height(), v.size(),
             v.color(), ImageCatalog.UNIT.character(), v.source(), "", 0, 0, 0, 1, 1, 1,
             v.transforms(), null, ImageCatalog.UNIT, v.visibleIf(), false, v.colorSource(), "", v.dim());
@@ -947,6 +966,7 @@ final class DisplayRenderer {
                 respawn(view, i, next, variables, hidden.contains(i));
                 continue;
             }
+            boolean glyphChanged = !Objects.equals(next.visual.glyph(), p.visual.glyph());
             if (next != p) view.prepared.set(i, p = next);
             if (hidden.contains(i)) {
                 if (!view.hidden[i]) update(view, i, empty(p.visual));
@@ -954,7 +974,7 @@ final class DisplayRenderer {
                 view.texts[i] = null;
                 continue;
             }
-            if (view.hidden[i]) {
+            if (view.hidden[i] || glyphChanged) {
                 view.hidden[i] = false;
                 update(view, i, metadata(p, variables, view.mode, view.anchor, images));
                 view.texts[i] = changing(p.visual, variables);
@@ -1043,7 +1063,31 @@ final class DisplayRenderer {
 
     Prepared choose(Prepared p, UnaryOperator<String> variables) {
         if (p.icon == null) return p;
-        return picture(p.icon.visual, variables) != null ? p.icon : p;
+        var v = p.visual;
+        if (dynamicImage(v)) return picture(p.icon.visual, variables) != null ? p.icon : p;
+        var provider = MenuIcons.provider();
+        if (provider == null) return p;
+        MenuIcons.Icon resolved;
+        if (model(v)) {
+            if (!v.colorSource().isEmpty() && !variables.apply(v.colorSource()).isBlank()) return p;
+            String id = v.itemModel().isEmpty() ? v.source() : variables.apply(v.itemModel());
+            if (id.isBlank() || id.equals("minecraft:player_head")) return p;
+            resolved = provider.item(id);
+        } else if (v.kind().equals("image")) {
+            resolved = provider.item("minecraft:" + v.itemModel().substring(VANILLA_ITEM.length()));
+        } else {
+            String path = dynamicGlyph(v) ? variables.apply(v.source()) : v.itemModel().substring(7);
+            resolved = provider.picture(path);
+        }
+        if (resolved == null) return p;
+        Prepared t = p.icon;
+        var g = new CraftEngineImages.Glyph(resolved.font().asString(), resolved.characters(),
+            ICON_BOX.left(), ICON_BOX.bottom(), ICON_BOX.right(), ICON_BOX.top());
+        var icon = new Layouts.Visual(v.id(), "glyph", v.x(), v.y(), v.z(), t.visual.width(), t.visual.height(),
+            v.size(), 0xffffff, g.character(), "", "", 0, 0, 0, 1, 1, 1, v.transforms(), null, g,
+            v.visibleIf(), false, "", "", v.dim());
+        return new Prepared(icon, t.depth, t.side, t.up, t.sx, t.sy, t.sz, t.tx, t.ty, t.tz,
+            t.qx, t.qy, t.qz, t.qw, t.lineWidth, t.halfDepth, t.rqx, t.rqy, t.rqz, t.rqw);
     }
 
     /** The picture a variable glyph draws now; null when its value names none it can centre. */

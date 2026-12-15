@@ -29,7 +29,7 @@ LumaMenuApi.Handle handle = menus.open(this, player, "shop",
 | `play(player, loop)` / `stop(player, loop)` | Loops of the open page's `motion:` |
 | `timeline(player, id)` / `stopTimeline(player)` | Timelines |
 | `shot(player, name)` / `redressStandIn(player)` | Cinematic camera shots / resend the stand-in's equipment |
-| `itemIcon(item, size, y)` | An item's icon as GUI text built from its model's faces (vanilla item, CraftEngine block item ID or item model) for lore, chat or Dialog text; `size` pixels square (1–128), `y` pixels lower (-512–511), advancing `size + 2`, fading with the text; `null` for items without model faces (such as a shield) or before the icons are built |
+| `MenuIcons.install(provider)` (static, separate from the service) | Register an optional icon provider and run the returned cleanup on disable. `item(id)` receives the resolved item or model ID, `picture(path)` a relative image path. Return a `MenuIcons.Icon(fontKey, characters)` (square, height 10, ascent 8, total advance 11 with padding) or `null` to keep the original visual. Do not perform I/O in lookups. Skins, rotations and nonempty tints retain their models. |
 | `afterClose(player, then)` | Runs `then` once the closed menu has left the screen (cinematic camera home, exit motion played); open the next menu of a close from here |
 
 ## Handle
