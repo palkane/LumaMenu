@@ -77,6 +77,15 @@ final class DisplayRenderer {
     record Body(double height, double eye) {
         static Body standing(double scale) { return new Body(1.8f * scale, 1.62f * scale); }
         double riderAboveEye() { return height - eye; }
+        Location attachment(org.bukkit.Location eyes) {
+            return new Location(eyes.getX(), eyes.getY() + riderAboveEye(), eyes.getZ(), 0, 0);
+        }
+    }
+
+    private Body liveBody(Player player) {
+        Body current = body.apply(player);
+        return Double.isFinite(current.height) && Double.isFinite(current.eye) && current.height > 0 && current.eye > 0
+            ? current : Body.standing(1);
     }
     private final Map<UUID, View> views = new HashMap<>();
     /** Menus whose exit motion is still playing: their displays and camera stay until it ends. */
@@ -706,9 +715,9 @@ final class DisplayRenderer {
         }
         Set<Integer> kept = new HashSet<>();
         try {
-            Body pose = continuing ? previous.body : body.apply(player);
-            if (!Double.isFinite(pose.height) || !Double.isFinite(pose.eye) || pose.height <= 0 || pose.eye <= 0)
-                pose = Body.standing(1);
+            // The rig keeps its opening geometry, but new passengers must start where existing riders are now.
+            Body current = liveBody(player);
+            Body pose = continuing ? previous.body : current;
             view.body = pose;
             if (!overlay) view.drift = continuing ? previous.drift : openingDrift(player, pose) * .5;
             view.look = look;
@@ -741,7 +750,7 @@ final class DisplayRenderer {
             if (from != null) for (int i = 0; i < from.length; i++)
                 if (from[i] >= 0) { view.ids[i] = previous.ids[from[i]]; kept.add(view.ids[i]); }
             if (view.overlay) send(player, ClientMods.show(view.serial, screen, view.ids));
-            var spawn = new Location(eye.getX(), eye.getY() + pose.riderAboveEye(), eye.getZ(), 0, 0);
+            var spawn = current.attachment(eye);
             for (int i = 0; i < prepared.size(); i++) {
                 int id = view.ids[i];
                 var data = target.get(i);
@@ -768,7 +777,7 @@ final class DisplayRenderer {
             }
             if (!view.overlay) {
                 // The spawn supplies the previous interpolation endpoint, the first passenger tick the next one.
-                var feet = new Location(eye.getX(), eye.getY() - pose.eye - 2 * view.drift, eye.getZ(), look.yaw(), look.pitch());
+                var feet = new Location(spawn.getX(), spawn.getY() - pose.height - 2 * view.drift, spawn.getZ(), look.yaw(), look.pitch());
                 send(player, new WrapperPlayServerSpawnEntity(view.foot, UUID.randomUUID(), EntityTypes.INTERACTION, spawn, 0, 0, new Vector3d(0, 0, 0)));
                 send(player, new WrapperPlayServerEntityMetadata(view.foot, interaction((float) (-pose.height - view.drift))));
                 send(player, new WrapperPlayServerSpawnEntity(view.camera, UUID.randomUUID(), EntityTypes.INTERACTION, feet, 0, 0, new Vector3d(0, 0, 0)));
@@ -1005,10 +1014,7 @@ final class DisplayRenderer {
             Prepared next = choose(view.base.get(i), variables);
             if (view.state[i] == null && view.hidden[i] && view.shot == null && !view.overlay) {
                 if (hidden.contains(i)) continue;
-                if (reveal == null) {
-                    var eye = player.getEyeLocation();
-                    reveal = new Location(eye.getX(), eye.getY() + view.body.riderAboveEye(), eye.getZ(), 0, 0);
-                }
+                if (reveal == null) reveal = liveBody(player).attachment(player.getEyeLocation());
                 view.prepared.set(i, next);
                 view.types[i] = type(next.visual);
                 view.texts[i] = changing(next.visual, variables);
@@ -1205,9 +1211,8 @@ final class DisplayRenderer {
         view.types[i] = type(next.visual);
         send(player, new WrapperPlayServerDestroyEntities(id));
         boolean onCamera = view.shot != null && !view.overlay;
-        var eye = player.getEyeLocation();
         var spawn = onCamera ? new Location(view.shot.end.x, view.shot.end.y + view.shot.camBody.height, view.shot.end.z, 0, 0)
-            : new Location(eye.getX(), eye.getY() + view.body.riderAboveEye(), eye.getZ(), 0, 0);
+            : liveBody(player).attachment(player.getEyeLocation());
         send(player, new WrapperPlayServerSpawnEntity(id, UUID.randomUUID(), view.types[i], spawn, 0, 0, new Vector3d(0, 0, 0)));
         merge(view.state[i] = new LinkedHashMap<>(), data);
         send(player, new WrapperPlayServerEntityMetadata(id, data));
@@ -1418,8 +1423,7 @@ final class DisplayRenderer {
                 new Animations.Phase(Math.max(1, config.slideTicks() * 2 / 3), Animations.Easing.EASE_IN, dx, 0, 1, 1, 1)),
                 List.of()), true);
         }
-        var eye = player.getEyeLocation();
-        var spawn = new Location(eye.getX(), eye.getY() + view.body.riderAboveEye(), eye.getZ(), 0, 0);
+        var spawn = liveBody(player).attachment(player.getEyeLocation());
         for (int i = 0; i < view.prepared.size(); i++) {
             Prepared p = choose(view.base.get(i), variables);
             view.prepared.set(i, p);

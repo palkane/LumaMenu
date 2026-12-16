@@ -59,6 +59,8 @@ The server cannot read a player's window size, GUI scale or FOV, so players with
 
 Since 0.6.30, holding only the sneak key no longer delays the menu until you stand up. If you open a menu just as you crouch on the ground without a client mod, LumaMenu compensates for the change in eye height to reduce vertical drift. It still waits briefly for movement and jump keys to be released so your character doesn't keep moving when the camera switches.
 
+If new icons and text slide down when you open a menu while crouching, release sneak and return to the previous page, upgrade the server plugin to 0.6.31 or later. No layout changes, recalibration or resource pack update are needed.
+
 Boss bars, the sidebar, title and subtitle, and the action bar are hidden from that player and come back when the menu closes (a title for what is left of its time). Chat stays visible, since notices arrive there. With `hide-experience-bar` the experience bar is hidden too.
 
 ## Commands and permissions
