@@ -503,6 +503,9 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
     /** A calibrated player's profile follows their mapping; pages are built as they are shown, quitting releases it. */
     @EventHandler public void join(PlayerJoinEvent event) { engine.profile(event.getPlayer()); }
     @EventHandler public void input(org.bukkit.event.player.PlayerInputEvent event) { engine.input(event.getPlayer(), event.getInput()); }
+    @EventHandler public void clientTick(io.papermc.paper.event.packet.ClientTickEndEvent event) {
+        renderer.clientTick(event.getPlayer().getUniqueId());
+    }
     @EventHandler public void quit(PlayerQuitEvent event) {
         engine.close(event.getPlayer(), Reason.PLAYER_QUIT, false);
         engine.forget(event.getPlayer().getUniqueId());
@@ -842,7 +845,6 @@ public final class LumaMenuPlugin extends JavaPlugin implements Listener, TabCom
             if (user != null && player.isOnline()) hudMask.show(user);
         }
         @Override public boolean look(Player player, boolean down) { return down; }
-        @Override public boolean crouching(Player player) { return player.getPose() == org.bukkit.entity.Pose.SNEAKING; }
         @Override public void requireMain() {
             if (!Bukkit.isPrimaryThread()) throw new IllegalStateException(Messages.tr("luma-menu-plugin.023"));
         }

@@ -694,8 +694,9 @@ final class DisplayRenderer {
         var eye = player.getEyeLocation();
         var look = Look.of(eye, down);
         boolean overlay = screen != null;
-        boolean keep = previous != null && previous.player == player && previous.shot == null
-            && previous.overlay == overlay && (overlay || previous.look.equals(look));
+        boolean continuing = previous != null && previous.player == player && previous.shot == null
+            && previous.overlay == overlay;
+        boolean keep = continuing && (overlay || previous.look.equals(look));
         View view = new View(player, prepared, mode, overlay, keep ? previous : null);
         views.put(player.getUniqueId(), view);
         if (previous != null && previous.anim != null) previous.anim.cancel();
@@ -705,12 +706,11 @@ final class DisplayRenderer {
         }
         Set<Integer> kept = new HashSet<>();
         try {
-            // A Dialog releases every key, so a crouching opener stands up behind it; a rig with another eye height
-            // would make vanilla ease the camera for several ticks on the page change. Keep the opening pose.
-            Body pose = previous != null && previous.player == player ? previous.body : body.apply(player);
+            Body pose = continuing ? previous.body : body.apply(player);
             if (!Double.isFinite(pose.height) || !Double.isFinite(pose.eye) || pose.height <= 0 || pose.eye <= 0)
                 pose = Body.standing(1);
             view.body = pose;
+            if (!overlay) view.drift = continuing ? previous.drift : openingDrift(player, pose) * .5;
             view.look = look;
             view.anchor = keep ? previous.anchor
                 : view.overlay ? new org.joml.Vector3d() : Camera.of(look).offset(pose.riderAboveEye());
@@ -767,9 +767,10 @@ final class DisplayRenderer {
                 return;
             }
             if (!view.overlay) {
-                var feet = new Location(eye.getX(), eye.getY() - pose.eye, eye.getZ(), look.yaw(), look.pitch());
+                // The spawn supplies the previous interpolation endpoint, the first passenger tick the next one.
+                var feet = new Location(eye.getX(), eye.getY() - pose.eye - 2 * view.drift, eye.getZ(), look.yaw(), look.pitch());
                 send(player, new WrapperPlayServerSpawnEntity(view.foot, UUID.randomUUID(), EntityTypes.INTERACTION, spawn, 0, 0, new Vector3d(0, 0, 0)));
-                send(player, new WrapperPlayServerEntityMetadata(view.foot, interaction((float) -pose.height)));
+                send(player, new WrapperPlayServerEntityMetadata(view.foot, interaction((float) (-pose.height - view.drift))));
                 send(player, new WrapperPlayServerSpawnEntity(view.camera, UUID.randomUUID(), EntityTypes.INTERACTION, feet, 0, 0, new Vector3d(0, 0, 0)));
                 send(player, new WrapperPlayServerEntityMetadata(view.camera, interaction((float) (pose.eye / EYE_RATIO))));
             }
@@ -884,6 +885,43 @@ final class DisplayRenderer {
         int[] gone = Arrays.stream(previous.spawned()).filter(id -> !kept.contains(id)).toArray();
         if (gone.length > 0) send(previous.player, new WrapperPlayServerDestroyEntities(gone));
         if (previous.overlay) send(previous.player, ClientMods.end(previous.serial));
+    }
+
+    private static final int EYE_TICKS = 14;
+    private final Map<UUID, Integer> sneakTicks = new HashMap<>();
+
+    void sneak(UUID id, boolean down) {
+        if (down) sneakTicks.putIfAbsent(id, 0);
+        else sneakTicks.remove(id);
+    }
+
+    void clientTick(UUID id) {
+        Integer ticks = sneakTicks.get(id);
+        if (ticks != null && ticks < EYE_TICKS) sneakTicks.put(id, ticks + 1);
+    }
+
+    /** The client ticks Camera before updating the player pose. Its first tick end after Shift thus counts
+     * zero eased steps. The opening input still has to travel to the server and the rig back to the client. */
+    private double openingDrift(Player player, Body pose) {
+        int ticks = sneakTicks.getOrDefault(player.getUniqueId(), EYE_TICKS);
+        if (ticks >= EYE_TICKS || player.getPose() != org.bukkit.entity.Pose.SNEAKING || !player.isOnGround()
+                || player.isInsideVehicle() || player.isFlying()) return 0;
+        var input = player.getCurrentInput();
+        if (input == null || !input.isSneak() || input.isJump()) return 0;
+        int elapsed = Math.max(1, ticks) + Math.max(0, player.getPing()) / 50;
+        if (elapsed >= EYE_TICKS) return 0;
+        double gap = Body.standing(pose.height / 1.5).eye - pose.eye;
+        return Math.scalb(gap, -elapsed);
+    }
+
+    /** Camera.tick halves the residual each tick; lower just the camera's mount by the same amount.
+     * Camera and display positions are interpolated together, including at non-zero pitch. */
+    void ease(Player player) {
+        View view = views.get(player.getUniqueId());
+        if (view == null || view.player != player || view.drift == 0) return;
+        view.drift = Math.abs(view.drift) < Math.scalb(view.body.height, -EYE_TICKS) ? 0 : view.drift * .5;
+        send(player, new WrapperPlayServerEntityMetadata(view.foot, List.of(
+            new EntityData<>(9, EntityDataTypes.FLOAT, (float) (-view.body.height - view.drift)))));
     }
 
     /** Invisible, unpickable-in-practice box: width 0, the given (possibly negative) height. */
@@ -2173,6 +2211,7 @@ final class DisplayRenderer {
         final EntityType[] types;
         /** Metadata the client holds for each display, by index: what reconciliation and refreshes diff against. */
         final Map<Integer, EntityData<?>>[] state;
+        double drift;
         /** Camera rig: {@code foot} rides the viewer, {@code camera} rides {@code foot}; unused by mod scenes. */
         final int foot, camera;
         final RenderMode mode;

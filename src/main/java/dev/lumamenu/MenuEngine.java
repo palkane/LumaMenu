@@ -56,8 +56,6 @@ final class MenuEngine implements LumaMenuApi {
         default boolean cinematic(Player player) { return true; }
         /** Whether the camera rig may look down (straight down, or along the light in the Nether; see DisplayRenderer.Look). */
         default boolean look(Player player, boolean down) { return false; }
-        /** Whether the viewer is still crouching. A Dialog makes the client release sneak, so a crouching opener stands up a few ticks later; displays built before that would sit 0.3 low on the rig. */
-        default boolean crouching(Player player) { return false; }
         /**
          * {@link Close#CORNER}: no footer, Dialog-body "×" (Esc only with {@code escape}); a corner Dialog closed by Esc
          * tells the server nothing, {@link #input} notices the next movement key. {@link Close#NATIVE}: the visible
@@ -418,7 +416,10 @@ final class MenuEngine implements LumaMenuApi {
         } catch (RuntimeException error) { close(player, Reason.ERROR, true); throw error; }
     }
     /** The player left: drop their hit-debug flag and their in-memory profile. */
-    void forget(UUID player) { debug.remove(player); profiles.forget(player); clients.forget(player); }
+    void forget(UUID player) {
+        displays.sneak(player, false);
+        debug.remove(player); profiles.forget(player); clients.forget(player);
+    }
     /** Players whose profile is currently held in memory. */
     int profileCount() { host.requireMain(); return profiles.count(); }
     /** Distinct calibration mappings and entries the profiles hold (players with one mapping share its entries). */
@@ -567,14 +568,14 @@ final class MenuEngine implements LumaMenuApi {
         }
         sessions.put(player.getUniqueId(), session);
         if (!takeover) displays.settle(player);
-        session.waitStand = !takeover && (host.crouching(player) || session.keys != 0);
+        session.waitMovement = !takeover && moving(session.keys);
         try {
             if (!takeover) {
                 host.mask(player);
                 host.begin(player);
             }
             present(session, true);
-            if (session.waitStand) stand(session, 0, 0);
+            if (session.waitMovement) awaitRelease(session, 0, 0);
             events(session, target.openEvents());
             if (timeline != null) playing(session, timeline, Animator.ENTER_DELAY);
         }
@@ -901,7 +902,7 @@ final class MenuEngine implements LumaMenuApi {
         boolean down = profileDown && cinematic == null && (page.forceLookDown() || displays.needsLight(prepared, values, hiddenVisuals));
         boolean reframe = entities || down != session.down;
         if (reframe) session.down = host.look(session.player, down);
-        if (session.waitStand) { /* displays are built once the viewer stands */ }
+        if (session.waitMovement) { /* show just the Dialog until movement input clears */ }
         else if (reframe) displays.show(session.player, prepared, values, session.mode, session.down, hiddenVisuals,
             clients.screen(id), cinematic, timeline != null ? timeline : Animations.plan(page), mapping);
         else displays.move(session.player, prepared, values, hiddenVisuals);
@@ -989,6 +990,7 @@ final class MenuEngine implements LumaMenuApi {
         session.grace = ESCAPE_GRACE_TICKS;
     }
 
+    private static final int SNEAK = 32;
     /**
      * Movement keys as a bit set: forward, backward, left, right, jump, sneak. Sprint is left out (a toggled sprint
      * may flip on its own).
@@ -996,13 +998,14 @@ final class MenuEngine implements LumaMenuApi {
     static int keys(org.bukkit.Input input) {
         if (input == null) return 0;
         return (input.isForward() ? 1 : 0) | (input.isBackward() ? 2 : 0) | (input.isLeft() ? 4 : 0)
-            | (input.isRight() ? 8 : 0) | (input.isJump() ? 16 : 0) | (input.isSneak() ? 32 : 0);
+            | (input.isRight() ? 8 : 0) | (input.isJump() ? 16 : 0) | (input.isSneak() ? SNEAK : 0);
     }
     /**
      * A Dialog closed by Esc tells the server nothing, and with the camera on the menu rig the client sends no
      * rotation either. An open Dialog releases every key, so a newly pressed movement key means the Dialog is gone.
      */
     void input(Player player, org.bukkit.Input input) {
+        displays.sneak(player.getUniqueId(), input != null && input.isSneak());
         Session session = sessions.get(player.getUniqueId());
         if (session == null) return;
         int now = keys(input), pressed = now & ~session.keys;
@@ -1682,29 +1685,18 @@ final class MenuEngine implements LumaMenuApi {
         for (Session session : List.copyOf(sessions.values()))
             if (session.owner == owner) close(session.player, Reason.OWNER_DISABLED, true);
     }
-    /** Ticks after the viewer has stood up before the rig is built, so vanilla's camera eye-height easing has settled. */
-    static final int STAND_SETTLE = 6;
+    /** LocalPlayer stops refreshing movement and jump when the camera switches. Sneak alone needs no delay. */
+    private static boolean moving(int keys) { return (keys & ~SNEAK) != 0; }
 
-    /**
-     * A Dialog makes the client release sneak, so a viewer who opened crouched stands up a few ticks later and the rider
-     * point rises 0.3. Displays and camera rig are therefore built once the pose has settled (or after 20 ticks, when
-     * a block overhead keeps the viewer crouched), not from the pose at the moment of opening.
-     * <p>Standing alone is not enough: vanilla eases the camera eye height toward its camera entity's by half the gap
-     * each tick (see {@link DisplayRenderer#show}), so a camera switched on the first standing tick would still slide
-     * the view for several ticks. The rig is therefore built {@link #STAND_SETTLE} ticks after the server has seen the
-     * standing pose and the key release; the Dialog is already out, so the wait is not visible.
-     * <p>The same wait covers movement keys held at the moment of opening: once the camera is on the rig the client
-     * no longer refreshes its movement input from the keys (LocalPlayer.applyInput needs the camera on the player),
-     * so a key held while switching would leave the body walking on, unseen by the server. The Dialog releases the
-     * keys first, and the rig is built after the server has seen the release.
-     */
-    private void stand(Session session, int settled, int waited) {
+    static final int MOVEMENT_SETTLE = 6;
+
+    private void awaitRelease(Session session, int waited, int settled) {
         host.later(() -> guarded(session.player, () -> {
-            if (!session.waitStand || sessions.get(session.player.getUniqueId()) != session || !session.active()) return;
-            boolean ready = !host.crouching(session.player) && session.keys == 0;
-            if (!ready && waited < 20) { stand(session, 0, waited + 1); return; }
-            if (ready && settled < STAND_SETTLE) { stand(session, settled + 1, waited + 1); return; }
-            session.waitStand = false;
+            if (sessions.get(session.player.getUniqueId()) != session || !session.active()) return;
+            boolean moving = moving(session.keys);
+            if (moving && waited < 20) { awaitRelease(session, waited + 1, 0); return; }
+            if (!moving && settled < MOVEMENT_SETTLE) { awaitRelease(session, waited + 1, settled + 1); return; }
+            session.waitMovement = false;
             present(session, true);
         }), 1);
     }
@@ -1712,7 +1704,10 @@ final class MenuEngine implements LumaMenuApi {
     void tick() {
         for (Session session : List.copyOf(sessions.values())) {
             if (!session.active()) close(session.player, invalidReason(session), true);
-            else if (session.grace > 0) session.grace--;
+            else {
+                if (session.grace > 0) session.grace--;
+                guarded(session.player, () -> displays.ease(session.player));
+            }
         }
     }
     static String submergedNotice() { return Messages.tr("notice.submerged"); }
@@ -1799,8 +1794,7 @@ final class MenuEngine implements LumaMenuApi {
         Object form;
         /** A presentation skipped while suspended needed new displays (page changed). */
         boolean respawn;
-        /** Opened while crouching or with a movement key held: the Dialog is out, the displays wait until the viewer has stood up and released the keys (see {@link #stand}). */
-        boolean waitStand;
+        boolean waitMovement;
         /** The shown corner Dialog may be closed by Esc: a newly pressed key after {@link #grace} ticks closes the menu. */
         boolean escape;
         int grace;
